@@ -1,0 +1,391 @@
+From 5295133ded2f3924a3d8cc3171d328ccefac0bef Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Tue, 1 Dec 2026 14:24:47 +0000
+Subject: [PATCH] brainchain: execute marks the change executed before its call
+
+---
+ Blanc/Lift/BrainChain/Executor/Marks.lean | 275 ++++++++++++++++++++++
+ Blanc/Lift/BrainChain/ReachKit.lean       |  89 +++++++
+ 2 files changed, 364 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Executor/Marks.lean
+ create mode 100644 Blanc/Lift/BrainChain/ReachKit.lean
+
+diff --git a/Blanc/Lift/BrainChain/Executor/Marks.lean b/Blanc/Lift/BrainChain/Executor/Marks.lean
+new file mode 100644
+index 0000000..774c364
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Executor/Marks.lean
+@@ -0,0 +1,275 @@
++import Blanc.Lift.BrainChain.Executor.Execute
++import Blanc.Lift.BrainChain.ReachKit
++
++/-!
++# DecisionExecutor: a change is marked executed before its call
++
++`execute_marks_before_call`: every external instruction a frame running `execute(id)` executes is
++a `CALL`, and it runs over storage in which the change's record word already has `executed` set to
++1, with `eta`, `vetoed` and every other byte as they were when the frame started.  So a second
++`execute(id)` started from that storage fails `execute_requires_open_change`'s conclusion, and
++cannot succeed.  The theorem needs no success premise: it holds for every frame, including one that
++later reverts (whose writes are then undone).
++
++The walk is the one of `Execute.lean`, over the frame's prefix reach instead of its successful
++run: reverting arms hold no external instruction, the internal calls crossed (entries 43, 85, 65,
++77 and 78, the last one copying the stored calldata) neither write the world nor execute one, and
++nothing after the `CALL` executes another.
++-/
++
++namespace Blanc.Lift.BrainChain.Executor
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- The record word with `executed` (byte 8) set to 1 and every other byte kept. -/
++def markExecuted (w : B256) : B256 := 0x10000000000000000 ||| (~~~0xff0000000000000000 &&& w)
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {G : Nat}
++
++include project in
++theorem body_marks (fork : CoveredFork sevm.benvStat.fork) {id r : B256} {R : List B256}
++    (apart : changeSlot id + 2 ≠ 0) {T : Conf} (hT : AtExec T)
++    (run : Reach P cert.prog sevm ⟨St b (id :: r :: R) freeMem G, t_1763_c44, []⟩ T) :
++    (∃ f K, T.f = .next (.exec .call) f ∧ T.K = K) ∧
++      T.d.getStorVal sevm.currentTarget (changeSlot id + 2) =
++        markExecuted (flagsWord sevm b id) := by
++  have two : Bytes.toB256 [0x02] = 2 := by decide
++  have zero : Bytes.toB256 [] = 0 := by decide
++  have apart' : (0 : B256) ≠ changeSlot id + 2 := fun h => apart h.symm
++  have read : (afterSstore sevm (afterSload sevm b (Bytes.toB256 [])) (Bytes.toB256 [])
++      (Bytes.toB256 [0x02])).getStorVal sevm.currentTarget (changeSlot id + Bytes.toB256 [0x02]) =
++      flagsWord sevm b id := by
++    rw [two, zero, getStorVal_afterSstore_ne apart', getStorVal_afterSload]
++    rfl
++  have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
++      K = [] → Reach P cert.prog sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_x; rr_x
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [85]) (by decide +kernel) rfl (by decide) run hT
++  obtain ⟨_, rfl⟩ := enter_returned project fork callee
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rw [scratch_hash] at run
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branchTo run hT with ⟨_, _, run⟩ | ⟨exSet, g, _, entry, run⟩
++  swap
++  · rw [show cert.prog[18]? = some t_17c5_c18 from rfl] at entry
++    cases entry
++    obtain ⟨_, run⟩ := rr_dest run hT
++    repeat rr_x
++    rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨ok, _, _⟩
++    · exact (revert rfl rfl run).elim
++    exact absurd (B256.eqCheck_ne_zero_iff.mp ok) exSet
++  repeat rr_x
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  obtain ⟨D, Y, hD, hY, run⟩ := rr_call_silent project cert_check fork
++    (Sk := [65, 99, 32, 33, 34]) (by decide +kernel) (by decide +kernel) (by decide)
++    (e := ⟨0x21c6, [.unk, .ret], 1⟩) (g := t_21c6_c65) rfl rfl
++    (ρ := Bytes.toB256 [0x18, 0x08]) (by unfold FrameMatches; exact .cons trivial (.cons rfl .nil))
++    run hT
++  obtain ⟨y, rfl⟩ := List.length_eq_one_iff.mp hY
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  obtain ⟨_, D3, callee, run⟩ :=
++    rr_callOver (E := [77, 29, 112]) (by decide +kernel) rfl (by decide) run hT
++  obtain ⟨_, _, rfl⟩ := sum_returned project callee
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  obtain ⟨D2, Y2, hD2, hY2, run⟩ := rr_call_silent project cert_check fork
++    (Sk := [78, 32, 41, 99, 113]) (by decide +kernel) (by decide +kernel) (by decide)
++    (e := ⟨0x2627, [.unk, .unk, .ret], 1⟩) (g := t_2627_c78) rfl rfl
++    (ρ := Bytes.toB256 [0x18, 0xea])
++    (by unfold FrameMatches; exact .cons trivial (.cons trivial (.cons rfl .nil))) run hT
++  obtain ⟨y2, rfl⟩ := List.length_eq_one_iff.mp hY2
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  rcases Reach.exec run with here | ⟨_, _, rest⟩
++  swap
++  · exact (Reach.false_of_execFree (E := [19, 20, 79, 101, 117, 120]) (by decide +kernel) rest hT
++      (by decide +kernel) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
++  subst here
++  refine ⟨⟨_, _, rfl, rfl⟩, ?_⟩
++  show D2.getStorVal _ _ = _
++  rw [getStorVal_of_state hD2]
++  simp only [getStorVal_afterSload]
++  rw [show changeSlot id + 2 = changeSlot id + Bytes.toB256 [0x02] by rw [two],
++    getStorVal_afterSstore_self, Stor.get_set_self, getStorVal_of_state hD]
++  simp only [getStorVal_afterSload]
++  rw [read]
++  unfold markExecuted
++  rw [show Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat = 0x10000000000000000 by decide,
++    show Bytes.toB256 [0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00] =
++      0xff0000000000000000 by decide]
++
++end Walk
++
++/-- **A change is marked executed before its call.**  Every external instruction executed by a
++frame that runs the executor's deployed bytes from pc 0 with selector `execute(uint256)` is a
++`CALL`, made over storage in which change `id`'s record word is the frame's starting word with
++`executed` set to 1 and every other byte kept.  Premise beside the usual ones: the record's third
++word is not slot 0. -/
++theorem execute_marks_before_call {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = executeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call ∧
++      N.devm.getStorVal R.sevm.currentTarget (changeSlot (Sevm.argWord R.sevm 0) + 2) =
++        markExecuted (flagsWord R.sevm R.devm (Sevm.argWord R.sevm 0)) := by
++  have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
++    unfold Sevm.argWord
++    congr 1
++  rw [arg] at apart ⊢
++  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
++  have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
++  have hd : (κ.conf N.devm).d = N.devm := rfl
++  have hf : (κ.conf N.devm).f = .next (.exec x) g := tree
++  generalize κ.conf N.devm = T at reach hT hd hf
++  have start : (Cursor.start cert).conf R.devm =
++      ⟨St R.devm [] Mem.empty R.devm.gasLeft, t_0000_c0, []⟩ := by
++    rw [← St.self stack memory]
++    rfl
++  rw [start] at reach
++  have run := reach
++  clear reach
++  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have revert : ∀ {d : Devm} {f : SFunc}, f.execFreeIn [] = true →
++      Reach (StepIn R) cert.prog R.sevm ⟨d, f, []⟩ T → False := fun hf r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
++      executeSelector := by
++    rw [← selector, show Bytes.toB256 [] = 0 by decide,
++      show (Bytes.toB256 [0xe0]).toNat = 224 by decide]
++    rfl
++  rr_x
++  rr_x
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rw [show Mem.empty.write (Bytes.toB256 [0x40]).toNat (Bytes.toB256 [0x80]).toBytes = freeMem by
++    rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
++    at run
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_callvalue (project step)
++  rr_by (ri_dup rfl)
++  rr_by ri_iszero
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_by ri_pop
++  rr_by ri_push
++  rr_by ri_calldatasize
++  rr_by ri_lt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  swap
++  · exact (revert rfl run).elim
++  rr_by ri_push
++  rr_by ri_calldataload
++  rr_by ri_push
++  rr_by ri_shr
++  rw [hsel] at run
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨c, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨c, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨c, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  rcases rr_branchTo run hT with ⟨_, _, run⟩ | ⟨c, _, _, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  rcases rr_branchTo run hT with ⟨_, _, run⟩ | ⟨c, _, _, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  rcases rr_branchTo run hT with ⟨_, _, run⟩ | ⟨c, _, _, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  rcases rr_branchTo run hT with ⟨c, _, _⟩ | ⟨_, g', _, entry, run⟩
++  · exact absurd c (by decide)
++  rw [show cert.prog[127]? = some t_04e0_c127 from rfl] at entry
++  cases entry
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_by ri_push
++  rr_by ri_push
++  rr_by ri_calldatasize
++  rr_by ri_push
++  rr_by ri_push
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [43]) (by decide +kernel) rfl (by decide) run hT
++  obtain ⟨_, rfl⟩ := uint_returned project callee
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_by ri_push
++  obtain ⟨_, T', inner, rfl⟩ := rr_callInto (E := []) (g := t_1763_c44) (by decide) rfl
++    (by decide) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]) run hT
++  obtain ⟨⟨f', K', hf', -⟩, word⟩ := body_marks project fork apart (AtExec.below.mp hT) inner
++  refine ⟨?_, ?_⟩
++  · have h : SFunc.next (.exec x) g = SFunc.next (.exec .call) f' := hf.symm.trans hf'
++    cases h
++    rfl
++  · rw [← hd]
++    exact word
++
++end Blanc.Lift.BrainChain.Executor
+diff --git a/Blanc/Lift/BrainChain/ReachKit.lean b/Blanc/Lift/BrainChain/ReachKit.lean
+new file mode 100644
+index 0000000..db19f15
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/ReachKit.lean
+@@ -0,0 +1,89 @@
++import Blanc.Lift.BrainChain.Query
++import Blanc.Lift.ReachWalk
++import Blanc.Lift.Cursor
++
++/-!
++# Walking a frame's prefix to its external instructions
++
++`reach_of_parentPrefix` turns any node of a frame into a reach of the certificate from entry 0 to
++that node's configuration.  Walking that reach node by node, as the big-step walks do, proves a
++fact about every external instruction (`CALL`, `STATICCALL`, …) the frame executes, whether or
++not the frame later succeeds: the walk either stops at the node, or shows that the rest of the
++path holds no external instruction.
++
++`rr_x` inverts one instruction of the reach named `run` toward `hT : AtExec T`;
++`rr_call_silent` crosses an internal call whose closure neither writes the world nor executes an
++external instruction.  Nothing here mentions a contract.
++-/
++
++namespace Blanc.Lift.BrainChain
++
++open Jaune Blanc Blanc.Lift
++
++/-- **Crossing a silent internal call on a reach.** -/
++theorem rr_call_silent {P : Sevm → Devm → Ninst → Devm → Prop}
++    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++    {code : ByteArray} {c : Cert} (hc : Cert.check code c = true) {sevm : Sevm}
++    (hfork : CoveredFork sevm.benvStat.fork) {Sk : List Nat}
++    (hS : SilentSet c.prog Sk = true) (hE : ExecFreeSet c.prog Sk = true) {k : Nat}
++    (hkS : k ∈ Sk) {e : Entry} {g : SFunc} (he : c.entries[k]? = some e)
++    (hg : c.prog[k]? = some g) {ρ dd : B256} {b : Devm} {S : List B256} {M : Mem} {G : Nat}
++    {f : SFunc} {K : List SFunc} {T : Conf}
++    (hframe : FrameMatches ρ e.frame (S.take e.frame.length))
++    (run : Reach P c.prog sevm ⟨St b (dd :: S) M G, .callNext k f, K⟩ T) (hT : AtExec T) :
++    ∃ (D : Devm) (Y : List B256), D.state = b.state ∧ Y.length = e.rets ∧
++      Reach P c.prog sevm ⟨St D (Y ++ S.drop e.frame.length) D.memory D.gasLeft, f, K⟩ T := by
++  obtain ⟨G', D, callee, rest⟩ := rr_callOver hE hg hkS run hT
++  have closed : g.silent = true ∧ g.refs.all (· ∈ Sk) = true := by
++    have h := (List.all_eq_true.mp hS) k hkS
++    rw [hg] at h
++    simpa only [Bool.and_eq_true] using h
++  have hstate := SFunc.RunP.state_of_silent project hS closed.1 closed.2 callee
++  obtain ⟨Y, hY, hlen⟩ := callee.entry_stack_below project hc hfork he hg
++    (List.take_append_drop _ _).symm hframe
++  rw [St.stack] at hY
++  refine ⟨D, Y, hstate, hlen, ?_⟩
++  rw [← St.self hY rfl]
++  exact rest
++
++end Blanc.Lift.BrainChain
++
++set_option hygiene false in
++/-- Inverts the next internal instruction of the reach `run` toward `hT`, projected by
++`project`. -/
++macro "rr_x" : tactic => `(tactic| (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rr_next run hT
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_push (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_dup rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_swap rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_pop (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_add (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sub (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_div (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_and (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_or (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_eq (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_lt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_gt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.BrainChain.ri_slt_val (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_iszero (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_not (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shr (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_calldataload (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_calldatasize (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_callvalue (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_caller (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_timestamp (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_keccak (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_mload (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_mstore (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sload fork.shanghaiOnwards (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sstore fork.shanghaiOnwards (project step)))
++
++set_option hygiene false in
++/-- One instruction of the reach `run`, inverted with the given lemma. -/
++macro "rr_by " t:term : tactic => `(tactic| (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rr_next run hT
++  obtain ⟨_, rfl⟩ := $t (project step)))
+-- 
+2.43.0
+

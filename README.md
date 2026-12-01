@@ -1,6 +1,6 @@
 # BrainChain contract proofs
 
-Lean proofs, checked by the Lean kernel against the bytes deployed on BrainChain mainnet, of who controls BrainChain's task board and its decision executor. Through the GuardianGate, the owners' Safe can pause and unpause the board, the watcher can only pause, and only the Safe can replace the watcher. On the board itself, only its guardian or its owner can change the paused flag, and only the owner can replace either of them. At the decision executor, only the guardian can veto a queued change, only the admin can clear a veto or replace the guardian, and a change runs only while it is neither executed nor vetoed and only between its time lock's end and 14 days after.
+Lean proofs, checked by the Lean kernel against the bytes deployed on BrainChain mainnet, of who controls BrainChain's task board and its decision executor. Through the GuardianGate, the owners' Safe can pause and unpause the board, the watcher can only pause, and only the Safe can replace the watcher. On the board itself, only its guardian or its owner can change the paused flag, and only the owner can replace either of them. At the decision executor, only the guardian can veto a queued change, only the admin can clear a veto or replace the guardian, a change runs only while it is neither executed nor vetoed and only between its time lock's end and 14 days after, and it is marked executed before it makes its call.
 
 The proofs are built on [Blanc](https://github.com/skbaek/blanc) by skbaek, which lifts deployed EVM bytecode into Lean and proves theorems about it, and on Blanc's EVM semantics, [Jaune](https://github.com/skbaek/jaune). Blanc is MIT licensed; its license is in `LICENSE-BLANC`. This repository holds our patches on top of Blanc commit `bdb2984`, a script that rebuilds and checks them from scratch, the statements as contract property kits for BrainChain's public checker, [lean-check](https://github.com/usebrainchain/lean-check), and the controls run alongside them.
 
@@ -59,6 +59,10 @@ Nothing is assumed about the caller, the call value, the contract's storage or t
 | executor | `Executor.setGuardian_requires_admin` | `setGuardian(address)` | the same `owner()` answer |
 | executor | `Executor.execute_requires_open_change` | `execute(id)` | in the starting storage, change `id`'s `executed` and `vetoed` flags are 0, and the block time is at least its `eta` and at most `eta + 1,209,600` seconds (14 days) |
 
+| Contract | Lean name | For every external instruction a frame running `execute(id)` executes, whether or not the frame later succeeds |
+|---|---|---|
+| executor | `Executor.execute_marks_before_call` | it is a `CALL`, and the storage it runs over holds change `id`'s record word with `executed` set to 1 and every other byte as the frame found it (`markExecuted`) |
+
 | Contract | Lean name | For every `SSTORE` a frame running the bytes executes |
 |---|---|---|
 | gate | `Gate.storage_writes` | it writes slot 0, the frame's selector is `setWatcher(address)` and its caller is the Safe |
@@ -72,8 +76,8 @@ Read together: through the gate, a pause needs the Safe or the watcher and an un
 ## What is not covered
 
 - **Who holds the seats.** The theorems say which seat a call needs. Which address sits in each seat is storage, read by `scripts/seats.sh`, and can change through the entry points the theorems cover.
-- **That a change runs at most once.** `execute_requires_open_change` says a change runs only while its `executed` flag is clear. That the run then sets the flag, before its call to the change's target, is in the bytes but not proved, and neither is the history invariant that nothing clears the flag later (`queue` writes only fresh records, under a counter). The same holds for a veto: the change's own `vetoed` flag is checked; that `veto` sets it and nothing clears it is not proved.
-- **The veto by function.** `execute` also refuses a change whose function on its target a veto has shut (`vetoed[target][selector]`). That lookup runs on every path the theorem follows, but the theorem states nothing about it: the selector is read from the stored calldata by a routine the walk crosses without following.
+- **That a change runs at most once, across history.** `execute_requires_open_change` says a change runs only while its `executed` flag is clear, and `execute_marks_before_call` that the run sets it before its call, so the call runs over storage in which a second `execute` of the same change cannot succeed. Two steps are not Lean theorems: that `executedOf (markExecuted w) = 1` for every word `w` (both are defined byte by byte; the step is a word fact about division and masks that the libraries here do not supply), and the history invariant that nothing clears the flag afterwards (`queue` writes only fresh records, under a counter). The same holds for a veto: the change's own `vetoed` flag is checked; that `veto` sets it and nothing clears it is not proved.
+- **The veto by function.** `execute` also refuses a change whose function on its target a veto has shut (`vetoed[target][selector]`). That lookup runs on every path both execute theorems follow, but neither states anything about it: the selector is read from the stored calldata (short or long `bytes` encoding) by a routine (entry 65) the walks cross without following, so the slot looked up is not tied to the change's data.
 - **The DecisionLog and the timelock.** The admin conclusions fix what the DecisionLog's `owner()` answers, whatever its code. That its owner is the admin timelock, and that the Safe proposes there with a 48-hour delay, are readings by `scripts/seats.sh`.
 - **Payments on the board.** Which accounts a settled task pays is not proved; [Payments](#payments) says what a proof needs.
 - **What the call does after its check.** No theorem says what a successful call writes, apart from the two storage-write theorems, or that the gate passes the same `paused` value on to the board.
@@ -93,17 +97,18 @@ The balance invariant (bounties held equal the token balance) needs all of that 
 
 ## How it was checked
 
-- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 19 theorems in `lean/Axioms.lean`, fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
+- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 20 theorems in `lean/Axioms.lean`, fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
 - **Kernel replay.** Every module the patches add is replayed declaration by declaration with `leanchecker`.
 - **Exact statements.** `lean/Claims.lean` restates every theorem and every definition its statement unfolds to, and `check.sh` elaborates it against the fresh build, so a weakened statement fails.
 - **The bytes are the chain's.** `check.sh` prints the certified bytes from Lean, hashes them and compares them with `eth_getCode` on chain 274663.
-- **Statement mutants.** Eighteen copies of the proof modules, each with one change to what a theorem states and the original proofs, were elaborated: the Safe's or the DecisionLog's address moved by one, a seat read from the wrong slot, a selector swapped, a seat dropped from a conclusion or swapped for another, the change record read from the wrong mapping or the wrong byte, the grace period shortened by a second. Every copy was rejected (`controls/statement-mutants.py`).
-- **A bytecode mutant.** A copy of the gate's bytes with one opcode changed, so that `setPaused` lets any caller through, still yields a checked certificate, and the proof of `setPaused_requires_safe_or_watcher` fails on it (`controls/gate-unpause-mutant.sh`). A Foundry run shows the statement is false for those bytes: a stranger can unpause (`tests/`).
+- **Statement mutants.** Twenty copies of the proof modules, each with one change to what a theorem states and the original proofs, were elaborated: the Safe's or the DecisionLog's address moved by one, a seat read from the wrong slot, a selector swapped, a seat dropped from a conclusion or swapped for another, the change record read from the wrong mapping or the wrong byte, the grace period shortened by a second, the executed mark moved to another byte, the external instruction named a `STATICCALL`. Every copy was rejected (`controls/statement-mutants.py`).
+- **A bytecode mutant of the executor.** A copy of the executor's bytes with one byte changed, so that `execute` writes the record with `executed` left at 0, still yields a checked certificate and `execute_requires_open_change` still holds on it; the proof of `execute_marks_before_call` fails on it (`controls/execute-mark-mutant.sh`).
+- **A bytecode mutant of the gate.** A copy of the gate's bytes with one opcode changed, so that `setPaused` lets any caller through, still yields a checked certificate, and the proof of `setPaused_requires_safe_or_watcher` fails on it (`controls/gate-unpause-mutant.sh`). A Foundry run shows the statement is false for those bytes: a stranger can unpause (`tests/`).
 - **BrainChain's checker.** Each theorem was also submitted to lean-check as a contract property task against a kit that pins the chain, the address and the code hash; the verdicts are in `kits/`.
 
 ## Running the check
 
-`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `a8923b6`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
+`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `63a8b91`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
 
 `VERIFIED.md` records a run: about 9 minutes on 8 cores with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
 
@@ -111,7 +116,7 @@ The balance invariant (bounties held equal the token balance) needs all of that 
 
 ## Checking with lean-check
 
-`kits/gate`, `kits/board` and `kits/executor` are contract property kits in [lean-check](https://github.com/usebrainchain/lean-check)'s format 2. Each pins the chain, the contract's address and code hash, the Lean model (Blanc `bdb2984` plus `lean/patches`; the gate and board kits pin the first three patches, the executor kit all five) and `Challenge.lean`, the statements a proof can target. With lean-check v0.2.0 checked out beside this repository:
+`kits/gate`, `kits/board` and `kits/executor` are contract property kits in [lean-check](https://github.com/usebrainchain/lean-check)'s format 2. Each pins the chain, the contract's address and code hash, the Lean model (Blanc `bdb2984` plus `lean/patches`; the gate and board kits pin the first three patches, the executor kit all six) and `Challenge.lean`, the statements a proof can target. With lean-check v0.2.0 checked out beside this repository:
 
 ```sh
 host/admit-kit.sh ../brainchain-contract-proofs/kits/gate/kit.json ../brainchain-contract-proofs/kits/gate gate-kit
@@ -126,7 +131,7 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 | Path | Contents |
 |---|---|
 | `check.sh` | the one-command check |
-| `lean/patches/` | five commits on top of Blanc `bdb2984`, as `git format-patch` output |
+| `lean/patches/` | six commits on top of Blanc `bdb2984`, as `git format-patch` output |
 | `lean/Claims.lean` | the exact statements, pinned |
 | `lean/Axioms.lean` | `#print axioms` for every headline theorem |
 | `lean/CodeHex.lean` | prints the certified bytes |
@@ -147,4 +152,4 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 
 ## Why patches on Blanc
 
-The Lean work is five commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `a8923b69ba11bf646075deeb0c36d3df5b86a2a7` hash for hash, and `check.sh` stops if it does not.
+The Lean work is six commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `63a8b91ff4956cdd9b47d31520e351b7c9f67eb2` hash for hash, and `check.sh` stops if it does not.

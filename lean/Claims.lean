@@ -1,6 +1,6 @@
 import Blanc.Lift.BrainChain.Gate.Writes
 import Blanc.Lift.BrainChain.Board.Writes
-import Blanc.Lift.BrainChain.Executor.Execute
+import Blanc.Lift.BrainChain.Executor.Marks
 
 /-!
 # The exact statements, pinned
@@ -259,5 +259,23 @@ example {F : Exec.Deriv} {post : Devm}
       F.sevm.benvStat.time.toNat ≤
         (etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209600 :=
   execute_requires_open_change pc onCode stack memory selector success fork apart
+
+-- BrainChain: Executor.markExecuted
+example (w : B256) :
+    markExecuted w = 0x10000000000000000 ||| (~~~0xff0000000000000000 &&& w) := rfl
+
+-- BrainChain: Executor.execute_marks_before_call
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = executeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call ∧
+      N.devm.getStorVal R.sevm.currentTarget (changeSlot (Sevm.argWord R.sevm 0) + 2) =
+        markExecuted (flagsWord R.sevm R.devm (Sevm.argWord R.sevm 0)) :=
+  execute_marks_before_call pc onCode stack memory selector fork apart chain external
 
 end Blanc.Lift.BrainChain.Executor

@@ -1,4 +1,4 @@
-import Blanc.Lift.BrainChain.Executor.Execute
+import Blanc.Lift.BrainChain.Executor.Marks
 
 /-!
 # DecisionExecutor: who can veto, clear a veto and replace the guardian, and when a change runs
@@ -14,8 +14,11 @@ storage the frame starts with. The admin conclusions say that a static call to t
 succeeds with at least 32 bytes whose first word is the caller's address; nothing is assumed about
 the DecisionLog's code. A change's record sits at `keccak256(id ‖ 7)`, and its third word packs
 `eta` (low 8 bytes), `executed` (byte 8) and `vetoed` (byte 9).
+`execute_marks_before_call` is about every external instruction a frame running `execute(id)`
+executes (`N` on the frame's own chain, at an instruction `.exec x`), whether or not the frame
+later succeeds.
 
-All four are proved in usebrainchain/brainchain-contract-proofs; `veto_requires_guardian` is the
+All five are proved in usebrainchain/brainchain-contract-proofs; `veto_requires_guardian` is the
 reference.
 -/
 
@@ -58,5 +61,17 @@ theorem execute_requires_open_change {F : Exec.Deriv} {post : Devm}
         F.sevm.benvStat.time.toNat ∧
       F.sevm.benvStat.time.toNat ≤
         (etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209600 := sorry
+
+theorem execute_marks_before_call {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = executeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call ∧
+      N.devm.getStorVal R.sevm.currentTarget (changeSlot (Sevm.argWord R.sevm 0) + 2) =
+        markExecuted (flagsWord R.sevm R.devm (Sevm.argWord R.sevm 0)) := sorry
 
 end BrainChainKit.Executor

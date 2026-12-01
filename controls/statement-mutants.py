@@ -60,6 +60,11 @@ MUTANTS = [
     ("grace period one second shorter", "Executor/Execute.lean",
      "(etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209600 := by",
      "(etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209599 := by"),
+    ("executed marked in byte 9", "Executor/Marks.lean",
+     "def markExecuted (w : B256) : B256 := 0x10000000000000000 ||| (~~~0xff0000000000000000 &&& w)",
+     "def markExecuted (w : B256) : B256 := 0x1000000000000000000 ||| (~~~0xff000000000000000000 &&& w)"),
+    ("the external instruction is a STATICCALL", "Executor/Marks.lean",
+     "    x = .call ∧\n      N.devm.getStorVal", "    x = .staticcall ∧\n      N.devm.getStorVal"),
 ]
 
 
