@@ -1,5 +1,6 @@
 import Blanc.Lift.BrainChain.Gate.Writes
 import Blanc.Lift.BrainChain.Board.Writes
+import Blanc.Lift.BrainChain.Executor.Execute
 
 /-!
 # The exact statements, pinned
@@ -165,3 +166,98 @@ example {root node : Exec.Deriv} (pc : root.pc = 0)
   pausedWord_writes pc onCode fork chain found slot
 
 end Blanc.Lift.BrainChain.Board
+
+/-! DecisionExecutor (`Blanc.Lift.BrainChain.Executor`). -/
+
+namespace Blanc.Lift.BrainChain.Executor
+open Jaune Blanc Blanc.Lift
+
+-- BrainChain: Executor.decisions
+example : decisions = (0x53e0137e45c8bac1018802ad36060cdda3b159f0 : Adr) := rfl
+
+-- BrainChain: Executor.ownerData
+example : ownerData = [0x8d, 0xa5, 0xcb, 0x5b] := rfl
+
+-- BrainChain: Executor.guardianIn
+example (sevm : Sevm) (b : Devm) :
+    guardianIn sevm b = (b.getStorVal sevm.currentTarget 3).toAdr := rfl
+
+-- BrainChain: Executor.vetoSelector
+example : vetoSelector = (0x1d28dec7 : B256) := rfl
+
+-- BrainChain: Executor.clearVetoSelector
+example : clearVetoSelector = (0x24736a1d : B256) := rfl
+
+-- BrainChain: Executor.setGuardianSelector
+example : setGuardianSelector = (0x8a0dac4a : B256) := rfl
+
+-- BrainChain: Executor.executeSelector
+example : executeSelector = (0xfe0d94c1 : B256) := rfl
+
+-- BrainChain: Executor.changeSlot
+example (id : B256) : changeSlot id = mapSlot id 7 := rfl
+
+-- BrainChain: Executor.flagsWord
+example (sevm : Sevm) (b : Devm) (id : B256) :
+    flagsWord sevm b id = b.getStorVal sevm.currentTarget (changeSlot id + 2) := rfl
+
+-- BrainChain: Executor.etaOf
+example (w : B256) : etaOf w = 0xffffffffffffffff &&& w := rfl
+
+-- BrainChain: Executor.executedOf
+example (w : B256) : executedOf w = 0xff &&& (w / 0x10000000000000000) := rfl
+
+-- BrainChain: Executor.vetoedOf
+example (w : B256) : vetoedOf w = 0xff &&& (w / 0x1000000000000000000) := rfl
+
+-- BrainChain: Executor.cert_check
+example : Cert.check code cert = true := cert_check
+
+-- BrainChain: Executor.jumps_ok
+example : Cert.jumpsOk code cert = true := jumps_ok
+
+-- BrainChain: Executor.veto_requires_guardian
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = vetoSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    F.sevm.caller = guardianIn F.sevm F.devm :=
+  veto_requires_guardian pc onCode stack memory selector success fork
+
+-- BrainChain: Executor.clearVeto_requires_admin
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = clearVetoSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    ∃ out : Bytes, StaticAnswered F.sevm F.devm decisions ownerData out ∧ 32 ≤ out.length ∧
+      Bytes.toB256 (out.take 32) = F.sevm.caller.toB256 :=
+  clearVeto_requires_admin pc onCode stack memory selector success fork
+
+-- BrainChain: Executor.setGuardian_requires_admin
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = setGuardianSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    ∃ out : Bytes, StaticAnswered F.sevm F.devm decisions ownerData out ∧ 32 ≤ out.length ∧
+      Bytes.toB256 (out.take 32) = F.sevm.caller.toB256 :=
+  setGuardian_requires_admin pc onCode stack memory selector success fork
+
+-- BrainChain: Executor.execute_requires_open_change
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = executeSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (apart : changeSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0) :
+    executedOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0)) = 0 ∧
+      vetoedOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0)) = 0 ∧
+      (etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat ≤
+        F.sevm.benvStat.time.toNat ∧
+      F.sevm.benvStat.time.toNat ≤
+        (etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209600 :=
+  execute_requires_open_change pc onCode stack memory selector success fork apart
+
+end Blanc.Lift.BrainChain.Executor

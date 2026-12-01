@@ -45,6 +45,21 @@ MUTANTS = [
     ("paused word written by setGuardian is left out", "Board/Writes.lean",
      "    Sevm.selector root.sevm = setPausedSelector ∨ Sevm.selector root.sevm = setGuardianSelector ∨\n      Sevm.selector root.sevm = postSelector ∨ HashSlot root.sevm 5 := by",
      "    Sevm.selector root.sevm = setPausedSelector ∨\n      Sevm.selector root.sevm = postSelector ∨ HashSlot root.sevm 5 := by"),
+    ("executor's DecisionLog moved by one", "Executor/Guards.lean",
+     "def decisions : Adr := 0x53e0137e45c8bac1018802ad36060cdda3b159f0",
+     "def decisions : Adr := 0x53e0137e45c8bac1018802ad36060cdda3b159f1"),
+    ("owner() selector changed", "Executor/Guards.lean",
+     "def ownerData : Bytes := [0x8d, 0xa5, 0xcb, 0x5b]", "def ownerData : Bytes := [0x8d, 0xa5, 0xcb, 0x5c]"),
+    ("executor guardian read from slot 4", "Executor/Guards.lean",
+     "(b.getStorVal sevm.currentTarget 3).toAdr", "(b.getStorVal sevm.currentTarget 4).toAdr"),
+    ("changes read from mapping slot 8", "Executor/Execute.lean",
+     "def changeSlot (id : B256) : B256 := mapSlot id 7", "def changeSlot (id : B256) : B256 := mapSlot id 8"),
+    ("executed read from byte 10", "Executor/Execute.lean",
+     "def executedOf (w : B256) : B256 := 0xff &&& (w / 0x10000000000000000)",
+     "def executedOf (w : B256) : B256 := 0xff &&& (w / 0x100000000000000000000)"),
+    ("grace period one second shorter", "Executor/Execute.lean",
+     "(etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209600 := by",
+     "(etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209599 := by"),
 ]
 
 

@@ -1,5 +1,6 @@
 import Blanc.Lift.BrainChain.Gate.Cert
 import Blanc.Lift.BrainChain.Board.Cert
+import Blanc.Lift.BrainChain.Executor.Cert
 
 /-!
 # The bytes the proofs are about
@@ -18,3 +19,4 @@ def hexOf (code : ByteArray) : String :=
 
 #eval IO.println ("gate " ++ hexOf Blanc.Lift.BrainChain.Gate.code)
 #eval IO.println ("board " ++ hexOf Blanc.Lift.BrainChain.Board.code)
+#eval IO.println ("executor " ++ hexOf Blanc.Lift.BrainChain.Executor.code)

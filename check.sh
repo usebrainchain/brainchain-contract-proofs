@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Rebuilds the Lean proofs about BrainChain's GuardianGate and TaskBoard from pinned sources and
-# checks them.
+# Rebuilds the Lean proofs about BrainChain's GuardianGate, TaskBoard and DecisionExecutor from
+# pinned sources and checks them.
 #
 # Needs git and curl, plus perl, xxd or python3 to turn hex into bytes. Everything else (elan, the
 # Lean toolchain, Blanc, Jaune, the Mathlib cache) is fetched into $WORK (default ./work) and
@@ -12,7 +12,7 @@ set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=89ba95daed787837c8424a63897c4d68b8b7b3a8
+PROOF_HEAD=a8923b69ba11bf646075deeb0c36d3df5b86a2a7
 CHAIN_ID=0x430e7
 RPC_URL=${RPC_URL:-https://rpc.usebrainchain.com}
 ELAN_INIT=https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
@@ -21,6 +21,7 @@ ELAN_INIT=https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
 CONTRACTS=(
   "gate 0x3e5e23a5fF6548958ab3dDf42c51A59713cE550C 1480 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
   "board 0xf72857aABB25Fe1393b57d2356A090A7000ED13e 17313 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+  "executor 0x0eDd6c7dC362BC8ee4601A09d72eB7c651FcD88f 10011 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f"
 )
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -43,6 +44,12 @@ MODULES=(
   Blanc.Lift.BrainChain.Walk
   Blanc.Lift.BrainChain.Gate.Guards Blanc.Lift.BrainChain.Gate.Writes
   Blanc.Lift.BrainChain.Board.Guards Blanc.Lift.BrainChain.Board.Writes
+  Blanc.Lift.BrainChain.Executor.Cert Blanc.Lift.BrainChain.Executor.CheckTries
+  Blanc.Lift.BrainChain.Executor.CheckPart0 Blanc.Lift.BrainChain.Executor.CheckPart1
+  Blanc.Lift.BrainChain.Executor.CheckPart2 Blanc.Lift.BrainChain.Executor.CheckPart3
+  Blanc.Lift.BrainChain.Executor.Check Blanc.Lift.BrainChain.Executor.Jumps
+  Blanc.Lift.BrainChain.Query
+  Blanc.Lift.BrainChain.Executor.Guards Blanc.Lift.BrainChain.Executor.Execute
 )
 
 START=$SECONDS

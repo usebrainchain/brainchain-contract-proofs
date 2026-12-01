@@ -10,7 +10,7 @@ DIR=${DIR:-$(mktemp -d)}
 git clone -q --depth 1 --branch v3.6.0 https://github.com/usebrainchain/brainchain.git "$DIR/brainchain"
 (cd "$DIR/brainchain" && git submodule update -q --init --depth 1 &&
   forge build -q --skip test --skip script --extra-output evm.deployedBytecode.immutableReferences)
-for pair in GuardianGate:gate TaskBoard:board; do
+for pair in GuardianGate:gate TaskBoard:board DecisionExecutor:executor; do
   python3 -I - "$DIR/brainchain/out/${pair%%:*}.sol/${pair%%:*}.json" "$ROOT/onchain/${pair##*:}-runtime.hex" "${pair%%:*}" <<'PY'
 import json, sys
 art = json.load(open(sys.argv[1]))

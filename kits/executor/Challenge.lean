@@ -1,0 +1,62 @@
+import Blanc.Lift.BrainChain.Executor.Execute
+
+/-!
+# DecisionExecutor: who can veto, clear a veto and replace the guardian, and when a change runs
+
+The statements of the DecisionExecutor kit, about the deployed runtime of BrainChain's decision
+executor `0x0eDd6c7dC362BC8ee4601A09d72eB7c651FcD88f` on BrainChain mainnet (chain 274663),
+certified as `Blanc.Lift.BrainChain.Executor.code` by the model this kit pins. A task names one
+theorem of this file.
+
+The premises are those of the GuardianGate kit. The guardian is the low 20 bytes of slot 3 of the
+storage the frame starts with. The admin conclusions say that a static call to the DecisionLog
+`0x53e0137e45c8bac1018802ad36060cdda3b159f0` asking `owner()`, over the frame's starting state,
+succeeds with at least 32 bytes whose first word is the caller's address; nothing is assumed about
+the DecisionLog's code. A change's record sits at `keccak256(id ‖ 7)`, and its third word packs
+`eta` (low 8 bytes), `executed` (byte 8) and `vetoed` (byte 9).
+
+All four are proved in usebrainchain/brainchain-contract-proofs; `veto_requires_guardian` is the
+reference.
+-/
+
+namespace BrainChainKit.Executor
+
+open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain.Executor
+
+theorem veto_requires_guardian {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = vetoSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    F.sevm.caller = guardianIn F.sevm F.devm := sorry
+
+theorem clearVeto_requires_admin {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = clearVetoSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    ∃ out : Bytes, StaticAnswered F.sevm F.devm decisions ownerData out ∧ 32 ≤ out.length ∧
+      Bytes.toB256 (out.take 32) = F.sevm.caller.toB256 := sorry
+
+theorem setGuardian_requires_admin {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = setGuardianSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    ∃ out : Bytes, StaticAnswered F.sevm F.devm decisions ownerData out ∧ 32 ≤ out.length ∧
+      Bytes.toB256 (out.take 32) = F.sevm.caller.toB256 := sorry
+
+theorem execute_requires_open_change {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = executeSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (apart : changeSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0) :
+    executedOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0)) = 0 ∧
+      vetoedOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0)) = 0 ∧
+      (etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat ≤
+        F.sevm.benvStat.time.toNat ∧
+      F.sevm.benvStat.time.toNat ≤
+        (etaOf (flagsWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toNat + 1209600 := sorry
+
+end BrainChainKit.Executor
