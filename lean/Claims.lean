@@ -1,6 +1,7 @@
 import Blanc.Lift.BrainChain.Gate.Writes
 import Blanc.Lift.BrainChain.Board.Writes
 import Blanc.Lift.BrainChain.Executor.Marks
+import Blanc.Lift.BrainChain.Board.Transfer
 
 /-!
 # The exact statements, pinned
@@ -279,3 +280,39 @@ example {R N : Exec.Deriv}
   execute_marks_before_call pc onCode stack memory selector fork apart chain external
 
 end Blanc.Lift.BrainChain.Executor
+
+/-! TaskBoard payments (`Blanc.Lift.BrainChain.Board`): the transfer helper. -/
+
+namespace Blanc.Lift.BrainChain.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
+
+-- BrainChain: Board.tokenWord
+example : tokenWord = (0x8ebfece96c0aef7fd23425d846a302a552c8c451 : B256) := rfl
+
+-- BrainChain: Board.addrMask
+example : addrMask = Bytes.toB256 [1] <<< (Bytes.toB256 [160]).toNat - Bytes.toB256 [1] := rfl
+
+-- BrainChain: Board.transferInput
+example (dst value : B256) :
+    transferInput dst value = [0xa9, 0x05, 0x9c, 0xbb] ++ dst.toBytes ++ value.toBytes := rfl
+
+-- BrainChain: Board.TransferAt
+example (d : Devm) (tok dst value : B256) :
+    TransferAt d tok dst value ↔
+      ∃ (g i n o m : B256) (S : List B256), d.stack = g :: tok :: 0 :: i :: n :: o :: m :: S ∧
+        (d.memory.read i.toNat n.toNat).1 = transferInput dst value := Iff.rfl
+
+-- BrainChain: Board.safeTransfer_call
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {I : Bytes} {G : Nat} {v tw kw ρ p : B256}
+    {S : List B256} {T : Conf}
+    (reads : Mem.Reads M I) (wf : Mem.Wf M) (ptr : I.sliceD 64 32 0 = p.toBytes)
+    (lo : 96 ≤ p.toNat) (hi : p.toNat + 0x200 < 2 ^ 256)
+    (run : Reach P cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_36ee_c134, []⟩ T)
+    (hT : AtExec T) :
+    (∃ f, T.f = .next (.exec .call) f) ∧
+      TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v :=
+  safeTransfer_call project reads wf ptr lo hi run hT
+
+end Blanc.Lift.BrainChain.Board

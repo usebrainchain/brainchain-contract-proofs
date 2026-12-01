@@ -65,6 +65,23 @@ MUTANTS = [
      "def markExecuted (w : B256) : B256 := 0x1000000000000000000 ||| (~~~0xff000000000000000000 &&& w)"),
     ("the external instruction is a STATICCALL", "Executor/Marks.lean",
      "    x = .call ∧\n      N.devm.getStorVal", "    x = .staticcall ∧\n      N.devm.getStorVal"),
+    ("transfer selector one off", "Board/Transfer.lean",
+     "  [0xa9, 0x05, 0x9c, 0xbb] ++ dst.toBytes ++ value.toBytes",
+     "  [0xa9, 0x05, 0x9c, 0xbc] ++ dst.toBytes ++ value.toBytes"),
+    ("transfer sends ether", "Board/Transfer.lean",
+     "d.stack = g :: tok :: 0 :: i :: n :: o :: m :: S", "d.stack = g :: tok :: 1 :: i :: n :: o :: m :: S"),
+    ("transfer pays the caller's own recipient word", "Board/Transfer.lean",
+     "TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v := by",
+     "TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& kw) v := by"),
+    ("transfer amount is the recipient word", "Board/Transfer.lean",
+     "TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v := by",
+     "TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) tw := by"),
+    ("transfer goes to the wrong token", "Board/Transfer.lean",
+     "TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v := by",
+     "TransferAt T.d (addrMask &&& (tw &&& addrMask)) (addrMask &&& tw) v := by"),
+    ("transfer window one byte short", "Board/Transfer.lean",
+     "    (d.memory.read i.toNat n.toNat).1 = transferInput dst value",
+     "    (d.memory.read i.toNat (n.toNat + 1)).1 = transferInput dst value"),
 ]
 
 

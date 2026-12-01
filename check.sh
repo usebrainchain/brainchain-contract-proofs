@@ -12,7 +12,7 @@ set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=63a8b91ff4956cdd9b47d31520e351b7c9f67eb2
+PROOF_HEAD=01477aee1d6224f3a2446a2262cdfcf5facd2558
 CHAIN_ID=0x430e7
 RPC_URL=${RPC_URL:-https://rpc.usebrainchain.com}
 ELAN_INIT=https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
@@ -51,6 +51,7 @@ MODULES=(
   Blanc.Lift.BrainChain.Query
   Blanc.Lift.BrainChain.Executor.Guards Blanc.Lift.BrainChain.Executor.Execute
   Blanc.Lift.BrainChain.ReachKit Blanc.Lift.BrainChain.Executor.Marks
+  Blanc.Lift.BrainChain.Board.Transfer
 )
 
 START=$SECONDS

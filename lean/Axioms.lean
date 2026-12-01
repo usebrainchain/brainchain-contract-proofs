@@ -1,6 +1,7 @@
 import Blanc.Lift.BrainChain.Gate.Writes
 import Blanc.Lift.BrainChain.Board.Writes
 import Blanc.Lift.BrainChain.Executor.Marks
+import Blanc.Lift.BrainChain.Board.Transfer
 
 /-!
 # Axioms behind every headline theorem
@@ -35,3 +36,6 @@ import Blanc.Lift.BrainChain.Executor.Marks
 #print axioms Blanc.Lift.BrainChain.Executor.setGuardian_requires_admin
 #print axioms Blanc.Lift.BrainChain.Executor.execute_requires_open_change
 #print axioms Blanc.Lift.BrainChain.Executor.execute_marks_before_call
+
+-- TaskBoard payments.
+#print axioms Blanc.Lift.BrainChain.Board.safeTransfer_call

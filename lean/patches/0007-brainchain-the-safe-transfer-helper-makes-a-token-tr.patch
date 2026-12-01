@@ -1,0 +1,560 @@
+From e7af087f12cc2975d84d22ba8df06c09cc51078e Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Tue, 1 Dec 2026 18:50:00 +0000
+Subject: [PATCH] brainchain: the safe-transfer helper makes a token transfer
+ call
+
+---
+ Blanc/Lift/BrainChain/Board/Transfer.lean | 540 ++++++++++++++++++++++
+ 1 file changed, 540 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/Transfer.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/Transfer.lean b/Blanc/Lift/BrainChain/Board/Transfer.lean
+new file mode 100644
+index 0000000..8c9a07e
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/Transfer.lean
+@@ -0,0 +1,540 @@
++import Blanc.Lift.BrainChain.Board.Jumps
++import Blanc.Lift.BrainChain.ReachKit
++import Blanc.CommonProofs.MemImage
++import Blanc.CommonProofs.Walk
++
++namespace Blanc.Lift.BrainChain
++
++open Jaune Blanc Blanc.Lift
++
++theorem sliceD_len (xs : Bytes) (m n : Nat) : (xs.sliceD m n 0).length = n := List.takeD_length _ _ _
++
++theorem getD_sliceD' (bs : Bytes) (a n k : Nat) :
++    (bs.sliceD a n 0).getD k 0 = if k < n then bs.getD (a + k) 0 else 0 := by
++  split_ifs with h
++  · exact Bytes.getD_sliceD_of_lt bs a n k h
++  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by rw [sliceD_len]; omega)]
++    rfl
++
++theorem sliceD_ext {bs bs' : Bytes} {a n : Nat}
++    (h : ∀ k, k < n → bs.getD (a + k) 0 = bs'.getD (a + k) 0) :
++    bs.sliceD a n 0 = bs'.sliceD a n 0 := by
++  apply List.ext_getD' 0 (by rw [sliceD_len, sliceD_len])
++  intro k
++  rw [getD_sliceD', getD_sliceD']
++  split_ifs with hk
++  · exact h k hk
++  · rfl
++
++theorem Mem.size_write_ge' (μ : Mem) (n : Nat) (xs : Bytes) : μ.size ≤ (μ.write n xs).size := by
++  rw [Mem.size_write_eq]
++  split_ifs with h1 h2
++  · exact Nat.le_refl _
++  · exact Nat.le_refl _
++  · exact Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.lt_of_not_le h2) (Nat.le_ceil32 _))
++
++theorem Mem.size_read_ge' (μ : Mem) (i n : Nat) : μ.size ≤ (μ.read i n).2.size := by
++  show μ.size ≤ memExtSize μ.size i n
++  exact memExtSize_ge _ _ _
++
++theorem hi_word (a : UInt64) : ((a &&& 0xffffffff ||| 0xa9059cbb00000000) >>> 32).toUInt32 = 0xa9059cbb := by
++  ext1
++  simp
++  have h1 : a.toNat &&& 4294967295 = a.toNat % 2 ^ 32 := Nat.and_two_pow_sub_one_eq_mod a.toNat 32
++  rw [h1, Nat.shiftRight_or_distrib]
++  have h2 : (a.toNat % 2 ^ 32) >>> 32 = 0 := by
++    rw [Nat.shiftRight_eq_div_pow]; have := Nat.mod_lt a.toNat (show 2 ^ 32 > 0 by decide); omega
++  rw [h2]
++  decide
++
++theorem lo_word (a : UInt64) : (a &&& 0xffffffff ||| 0xa9059cbb00000000).toUInt32 = a.toUInt32 := by
++  ext1
++  simp
++  have h1 := Nat.and_two_pow_sub_one_eq_mod (a.toNat % 4294967296) 32
++  rw [Nat.mod_mod_of_dvd _ (by decide)] at h1
++  exact h1
++
++theorem fa (x : UInt64) : x &&& 18446744073709551615 ||| 0 = x := by
++  ext1
++  simp
++  have h1 := Nat.and_two_pow_sub_one_eq_mod x.toNat 64
++  have h2 := x.toNat_lt
++  rw [show (18446744073709551615 : Nat) = 2 ^ 64 - 1 by decide, h1]
++  exact Nat.mod_eq_of_lt h2
++
++def mk (a b c d : UInt64) : B256 := ⟨⟨a, b⟩, ⟨c, d⟩⟩
++
++set_option maxRecDepth 100000 in
++theorem merge_bytes (w : B256) :
++    (w &&& (Bytes.toB256 [1] <<< (Bytes.toB256 [224]).toNat - Bytes.toB256 [1]) |||
++      Bytes.toB256 [169, 5, 156, 187] <<< (Bytes.toB256 [224]).toNat).toBytes =
++    [169, 5, 156, 187] ++ w.toBytes.drop 4 := by
++  obtain ⟨⟨a, b⟩, ⟨c, d⟩⟩ := w
++  have hm : (Bytes.toB256 [1] <<< (Bytes.toB256 [224]).toNat - Bytes.toB256 [1]) =
++      mk 0xffffffff 0xffffffffffffffff 0xffffffffffffffff 0xffffffffffffffff := by rfl
++  have hs : Bytes.toB256 [169, 5, 156, 187] <<< (Bytes.toB256 [224]).toNat =
++      mk 0xa9059cbb00000000 0 0 0 := by rfl
++  have e : (mk a b c d &&& mk 0xffffffff 0xffffffffffffffff 0xffffffffffffffff 0xffffffffffffffff |||
++      mk 0xa9059cbb00000000 0 0 0) =
++      mk (a &&& 0xffffffff ||| 0xa9059cbb00000000) (b &&& 0xffffffffffffffff ||| 0)
++        (c &&& 0xffffffffffffffff ||| 0) (d &&& 0xffffffffffffffff ||| 0) := rfl
++  rw [hm, hs]
++  show (mk a b c d &&& _ ||| _).toBytes = _
++  rw [e]
++  simp only [mk, B256.toBytes, B128.toBytes, UInt64.toBytes, hi_word, lo_word, fa]
++  have l4 : ∀ x : UInt32, (UInt32.toBytes x).length = 4 := fun x => rfl
++  have sel : UInt32.toBytes 2835717307 = [169, 5, 156, 187] := by decide
++  rw [sel]
++  simp [List.drop_append, l4]
++
++theorem getD_drop' (l : Bytes) (n k : Nat) : (l.drop n).getD k 0 = l.getD (n + k) 0 := by
++  simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
++
++/-- The bytes `safeTransfer` lays at `p + 32`: selector, recipient word, amount. -/
++theorem window_bytes {I I2 I3 I5 I6 I8 : Bytes} {p : Nat} {A v w F : B256} (lo : 96 ≤ p)
++    (hI2 : I2 = Bytes.writeAt I (p + 36) A.toBytes)
++    (hI3 : I3 = Bytes.writeAt I2 (p + 68) v.toBytes)
++    (hI5 : I5 = Bytes.writeAt I3 p (B256.toBytes 68))
++    (hI6 : I6 = Bytes.writeAt I5 64 F.toBytes)
++    (hw : w = Bytes.toB256 (List.sliceD I6 (p + 32) 32 0))
++    (hI8 : I8 = Bytes.writeAt I6 (p + 32)
++      (w &&& Bytes.toB256 [1] <<< (Bytes.toB256 [224]).toNat - Bytes.toB256 [1] |||
++          Bytes.toB256 [169, 5, 156, 187] <<< (Bytes.toB256 [224]).toNat).toBytes) :
++    I8.sliceD (p + 32) 68 0 = [169, 5, 156, 187] ++ A.toBytes ++ v.toBytes := by
++  have lA := B256.length_toBytes A
++  have lv := B256.length_toBytes v
++  have lF := B256.length_toBytes F
++  have l68 := B256.length_toBytes (68 : B256)
++  have wb : w.toBytes = I6.sliceD (p + 32) 32 0 := by
++    rw [hw]; exact Bytes.toBytes_toB256_of_length (sliceD_len _ _ _)
++  have h6 : ∀ k, 4 ≤ k → k < 68 →
++      I6.getD (p + 32 + k) 0 = (A.toBytes ++ v.toBytes).getD (k - 4) 0 := by
++    intro k h4 h68
++    rw [hI6, Bytes.getD_writeAt, if_neg (by rw [lF]; omega), hI5, Bytes.getD_writeAt,
++      if_neg (by rw [l68]; omega), hI3, Bytes.getD_writeAt]
++    by_cases c : p + 68 ≤ p + 32 + k
++    · rw [if_pos ⟨c, by rw [lv]; omega⟩, List.getD_append_right 0 (by rw [lA]; omega), lA]
++      congr 1; omega
++    · rw [if_neg (by omega), hI2, Bytes.getD_writeAt, if_pos ⟨by omega, by rw [lA]; omega⟩,
++        List.getD_append_left 0 (by rw [lA]; omega)]
++      congr 1; omega
++  have lsel : ([169, 5, 156, 187] : Bytes).length = 4 := rfl
++  have lm : ([169, 5, 156, 187] ++ w.toBytes.drop 4 : Bytes).length = 32 := by
++    simp [B256.length_toBytes]
++  apply List.ext_getD' 0 (by rw [sliceD_len]; simp [lA, lv])
++  intro k
++  rw [getD_sliceD']
++  by_cases hk : k < 68
++  · rw [if_pos hk, hI8, Bytes.getD_writeAt, merge_bytes, lm, List.append_assoc]
++    by_cases k32 : k < 32
++    · rw [if_pos ⟨by omega, by omega⟩]
++      by_cases k4 : k < 4
++      · rw [List.getD_append_left 0 (by rw [lsel]; omega), List.getD_append_left 0 (by rw [lsel]; omega),
++          Nat.add_sub_cancel_left]
++      · rw [List.getD_append_right (l₁ := [169, 5, 156, 187]) 0 (by rw [lsel]; omega),
++          List.getD_append_right (l₁ := [169, 5, 156, 187]) 0 (by rw [lsel]; omega),
++          lsel, getD_drop', wb, getD_sliceD', if_pos (by omega), Nat.add_sub_cancel_left,
++          show 4 + (k - 4) = k by omega, h6 k (by omega) hk]
++    · rw [if_neg (by omega), h6 k (by omega) hk,
++        List.getD_append_right (l₁ := [169, 5, 156, 187]) 0 (by rw [lsel]; omega), lsel]
++  · rw [if_neg hk, List.getD_eq_default _ _ (by simp [lA, lv]; omega)]
++
++section Img
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {fs : List SFunc} {sevm : Sevm} {b : Devm} {S : List B256} {M : Mem} {I : Bytes} {G : Nat}
++  {f : SFunc} {K : List SFunc} {T : Conf} {o : Outcome}
++
++include project in
++/-- `MLOAD` over a memory image: the word read is the image's, the image is kept. -/
++theorem rr_mload_img {a : B256} (reads : Mem.Reads M I) (wf : Mem.Wf M)
++    (run : Reach P fs sevm ⟨St b (a :: S) M G, .next (.reg .mload) f, K⟩ T) (hT : AtExec T) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), w = Bytes.toB256 (I.sliceD a.toNat 32 0) ∧
++      Mem.Reads M' I ∧ Mem.Wf M' ∧ M.size ≤ M'.size ∧
++      Reach P fs sevm ⟨St b (w :: S) M' G', f, K⟩ T := by
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mload (project step)
++  exact ⟨_, _, _, by rw [reads.read], reads.extend _ _, Mem.Wf.extend wf _ _,
++    Mem.size_read_ge' _ _ _, run⟩
++
++include project in
++/-- `MSTORE` over a memory image: the image gets the word laid over it. -/
++theorem rr_mstore_img {a v : B256} (reads : Mem.Reads M I) (wf : Mem.Wf M)
++    (run : Reach P fs sevm ⟨St b (a :: v :: S) M G, .next (.reg .mstore) f, K⟩ T)
++    (hT : AtExec T) :
++    ∃ (M' : Mem) (I' : Bytes) (G' : Nat), I' = Bytes.writeAt I a.toNat v.toBytes ∧
++      Mem.Reads M' I' ∧ Mem.Wf M' ∧ M.size ≤ M'.size ∧ a.toNat + 32 ≤ M'.size ∧
++      Reach P fs sevm ⟨St b S M' G', f, K⟩ T := by
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  have win := Mem.write_end_le_size M a.toNat (ys := v.toBytes)
++    (by intro e; have := congrArg List.length e; rw [B256.length_toBytes] at this; cases this)
++  rw [B256.length_toBytes] at win
++  exact ⟨_, _, _, rfl, reads.write wf _ _, Mem.Wf.write wf _ _, Mem.size_write_ge' _ _ _, win, run⟩
++
++include project in
++theorem rpw_mload_img {a : B256} (reads : Mem.Reads M I) (wf : Mem.Wf M)
++    (run : SFunc.RunP P fs sevm (St b (a :: S) M G) (.next (.reg .mload) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), w = Bytes.toB256 (I.sliceD a.toNat 32 0) ∧
++      Mem.Reads M' I ∧ Mem.Wf M' ∧ M.size ≤ M'.size ∧
++      SFunc.RunP P fs sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mload (project step)
++  exact ⟨_, _, _, by rw [reads.read], reads.extend _ _, Mem.Wf.extend wf _ _,
++    Mem.size_read_ge' _ _ _, run⟩
++
++include project in
++theorem rpw_mstore_img {a v : B256} (reads : Mem.Reads M I) (wf : Mem.Wf M)
++    (run : SFunc.RunP P fs sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (I' : Bytes) (G' : Nat), I' = Bytes.writeAt I a.toNat v.toBytes ∧
++      Mem.Reads M' I' ∧ Mem.Wf M' ∧ M.size ≤ M'.size ∧
++      SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, _, rfl, reads.write wf _ _, Mem.Wf.write wf _ _, Mem.size_write_ge' _ _ _, run⟩
++
++end Img
++
++end Blanc.Lift.BrainChain
++
++set_option hygiene false in
++/-- `rr_x` without the memory instructions, which go through the image lemmas. -/
++macro "rr_y" : tactic => `(tactic| (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rr_next run hT
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_push (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_dup rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_swap rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_pop (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_add (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sub (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_div (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_and (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_or (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_eq (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_lt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_gt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_iszero (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_not (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shr (project step)))
++
++set_option hygiene false in
++/-- `rr_y` over a big-step run. -/
++macro "inv_y" : tactic => `(tactic| (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rpw_next run
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_push (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_dup rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_swap rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_pop (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_add (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sub (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_and (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_or (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_eq (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_lt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_gt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_iszero (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_not (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shr (project step)))
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {I : Bytes} {G : Nat}
++
++include project in
++/-- One pass of the word-copy loop of entry 196, from its body to the loop head: the word at
++`q + i + 32` is laid at `r + i`. -/
++theorem copy_body {i r q ρ : B256} {R : List B256} {o : Outcome} {body : SFunc}
++    (hbody : body = t_434d_c196 ∨ body = t_434d_c203)
++    (reads : Mem.Reads M I) (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (i :: 0x44 :: Bytes.toB256 [] :: r :: q :: ρ :: R) M G) body o) :
++    ∃ (M' : Mem) (I' : Bytes) (G' : Nat),
++      I' = Bytes.writeAt I (i + r).toNat (I.sliceD (Bytes.toB256 [0x20] + (q + i)).toNat 32 0) ∧
++      Mem.Reads M' I' ∧ Mem.Wf M' ∧ M.size ≤ M'.size ∧
++      SFunc.RunP P cert.prog sevm
++        (St b ((Bytes.toB256 [0x20] + i) :: 0x44 :: Bytes.toB256 [] :: r :: q :: ρ :: R) M' G') t_4344_c203 o := by
++  rcases hbody with rfl | rfl
++  all_goals
++    first | unfold t_434d_c196 at run | unfold t_434d_c203 at run
++    inv_y; inv_y; inv_y; inv_y; inv_y; inv_y
++    obtain ⟨M1, w, _, hw, r1, w1, s1, run⟩ := rpw_mload_img project reads wf run
++    inv_y; inv_y; inv_y
++    obtain ⟨M2, I2, _, hI2, r2, w2, s2, run⟩ := rpw_mstore_img project r1 w1 run
++    inv_y; inv_y
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[203]? = some t_4344_c203 from rfl] at entry
++    cases entry
++    refine ⟨M2, I2, _, ?_, r2, w2, s1.trans s2, run⟩
++    rw [hI2, hw, Bytes.toBytes_toB256_of_length (sliceD_len _ _ _)]
++
++set_option hygiene false in
++/-- The loop head of entry 196 at a concrete count, into its body or its exit. -/
++macro "copy_head" : tactic => `(tactic| (
++  unfold t_4344_c203 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_y; inv_y; inv_y; inv_y; inv_y))
++
++include project in
++/-- **The word-copy loop of entry 196**, for a payload of `0x44` bytes at `q` copied to `r`. -/
++theorem copy_returned {r q ρ : B256} {R : List B256} {D : Devm}
++    (reads : Mem.Reads M I) (wf : Mem.Wf M)
++    (len : Bytes.toB256 (I.sliceD q.toNat 32 0) = 0x44)
++    (run : SFunc.RunP P cert.prog sevm (St b (r :: q :: ρ :: R) M G) t_433f_c196 (.returned D)) :
++    ∃ (M' : Mem) (I' : Bytes) (G' : Nat), D = St b ((r + 0x44) :: R) M' G' ∧
++      Mem.Reads M' I' ∧ Mem.Wf M' ∧ M.size ≤ M'.size ∧
++      (q.toNat + 0x64 ≤ r.toNat → r.toNat + 0x100 < 2 ^ 256 →
++        (∀ j, j < 0x44 → I'.getD (r.toNat + j) 0 = I.getD (q.toNat + 0x20 + j) 0) ∧
++        (∀ j, j < r.toNat → I'.getD j 0 = I.getD j 0)) := by
++  unfold t_433f_c196 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_y; inv_y
++  obtain ⟨M0, w0, _, hw0, r0, w0f, s0, run⟩ := rpw_mload_img project reads wf run
++  rw [len] at hw0
++  subst hw0
++  inv_y
++  unfold t_4344_c196 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_y; inv_y; inv_y; inv_y; inv_y
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨c, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  obtain ⟨M1, I1, _, hI1, r1, w1, s1, run⟩ := copy_body project (.inl rfl) r0 w0f run
++  copy_head
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨c, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  obtain ⟨M2, I2, _, hI2, r2, w2, s2, run⟩ := copy_body project (.inr rfl) r1 w1 run
++  copy_head
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨c, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  obtain ⟨M3, I3, _, hI3, r3, w3, s3, run⟩ := copy_body project (.inr rfl) r2 w2 run
++  copy_head
++  rcases rpw_branch run with ⟨c, _, _⟩ | ⟨_, _, run⟩
++  · exact absurd c (by decide)
++  unfold t_435e_c203 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_y; inv_y; inv_y; inv_y; inv_y; inv_y
++  obtain ⟨M4, I4, _, hI4, r4, w4, s4, run⟩ := rpw_mstore_img project r3 w3 run
++  inv_y; inv_y; inv_y; inv_y
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  refine ⟨M4, I4, _, rfl, r4, w4, s0.trans (s1.trans (s2.trans (s3.trans s4))), fun apart hi => ?_⟩
++  have z : (Bytes.toB256 []).toNat = 0 := by decide
++  have t : (Bytes.toB256 [32]).toNat = 32 := by decide
++  have e : (68 : B256).toNat = 68 := by decide
++  have o1 : (Bytes.toB256 [] + r).toNat = r.toNat := by
++    simp only [B256.toNat_add, Nat.lo_eq, z, t] <;> omega
++  have o2 : (Bytes.toB256 [32] + (q + Bytes.toB256 [])).toNat = q.toNat + 32 := by
++    simp only [B256.toNat_add, Nat.lo_eq, z, t] <;> omega
++  have o3 : (Bytes.toB256 [32] + Bytes.toB256 [] + r).toNat = r.toNat + 32 := by
++    simp only [B256.toNat_add, Nat.lo_eq, z, t] <;> omega
++  have o4 : (Bytes.toB256 [32] + (q + (Bytes.toB256 [32] + Bytes.toB256 []))).toNat =
++      q.toNat + 64 := by
++    simp only [B256.toNat_add, Nat.lo_eq, z, t] <;> omega
++  have o5 : (Bytes.toB256 [32] + (Bytes.toB256 [32] + Bytes.toB256 []) + r).toNat =
++      r.toNat + 64 := by
++    simp only [B256.toNat_add, Nat.lo_eq, z, t] <;> omega
++  have o6 : (Bytes.toB256 [32] + (q + (Bytes.toB256 [32] +
++      (Bytes.toB256 [32] + Bytes.toB256 [])))).toNat = q.toNat + 96 := by
++    simp only [B256.toNat_add, Nat.lo_eq, z, t] <;> omega
++  have o7 : (r + 68).toNat = r.toNat + 68 := by
++    simp only [B256.toNat_add, Nat.lo_eq, e]; omega
++  rw [o1, o2] at hI1
++  rw [o3, o4] at hI2
++  rw [o5, o6] at hI3
++  rw [o7] at hI4
++  have k1 : ∀ k, k < r.toNat → I1.getD k 0 = I.getD k 0 := by
++    intro k hk
++    rw [hI1, Bytes.getD_writeAt, sliceD_len, if_neg (by omega)]
++  have k2 : ∀ k, k < r.toNat → I2.getD k 0 = I.getD k 0 := by
++    intro k hk
++    rw [hI2, Bytes.getD_writeAt, sliceD_len, if_neg (by omega), k1 k hk]
++  have k3 : ∀ k, k < r.toNat → I3.getD k 0 = I.getD k 0 := by
++    intro k hk
++    rw [hI3, Bytes.getD_writeAt, sliceD_len, if_neg (by omega), k2 k hk]
++  have k4 : ∀ k, k < r.toNat + 68 → I4.getD k 0 = I3.getD k 0 := by
++    intro k hk
++    rw [hI4, Bytes.getD_writeAt, B256.length_toBytes, if_neg (by omega)]
++  refine ⟨fun j hj => ?_, fun j hj => by rw [k4 j (by omega), k3 j hj]⟩
++  rw [k4 _ (by omega)]
++  by_cases h64 : 64 ≤ j
++  · rw [hI3, Bytes.getD_writeAt, sliceD_len, if_pos (by omega), getD_sliceD',
++      if_pos (by omega), k2 _ (by omega)]
++    congr 1
++    omega
++  rw [hI3, Bytes.getD_writeAt, sliceD_len, if_neg (by omega)]
++  by_cases h32 : 32 ≤ j
++  · rw [hI2, Bytes.getD_writeAt, sliceD_len, if_pos (by omega), getD_sliceD',
++      if_pos (by omega), k1 _ (by omega)]
++    congr 1
++    omega
++  rw [hI2, Bytes.getD_writeAt, sliceD_len, if_neg (by omega), hI1, Bytes.getD_writeAt, sliceD_len,
++    if_pos (by omega), getD_sliceD', if_pos (by omega)]
++  congr 1
++  omega
++
++
++/-- The board's payment token (`0x8eBF…c451`), as the word its `CALL` targets. -/
++def tokenWord : B256 := 0x8ebfece96c0aef7fd23425d846a302a552c8c451
++
++/-- The mask that keeps the low 160 bits of a word. -/
++def addrMask : B256 := Bytes.toB256 [1] <<< (Bytes.toB256 [160]).toNat - Bytes.toB256 [1]
++
++/-- ABI calldata of `transfer(to, value)`, `to` as the 32-byte word it is encoded in. -/
++def transferInput (dst value : B256) : Bytes :=
++  [0xa9, 0x05, 0x9c, 0xbb] ++ dst.toBytes ++ value.toBytes
++
++/-- A `CALL` that sends no ether to `tok` with calldata `transfer(dst, value)`: the stack holds
++gas, target, ether value, input offset and size, and the input window reads as the calldata. -/
++def TransferAt (d : Devm) (tok dst value : B256) : Prop :=
++  ∃ (g i n o m : B256) (S : List B256), d.stack = g :: tok :: 0 :: i :: n :: o :: m :: S ∧
++    (d.memory.read i.toNat n.toNat).1 = transferInput dst value
++
++include project in
++/-- **The safe-transfer helper's call** (entry 134, OpenZeppelin `SafeERC20.safeTransfer`): from
++its entry with `value`, `to` and the token word on the stack and the free pointer at `p`, the
++only external instruction it reaches is a `CALL` to the token with calldata `transfer(to, value)`
++and no ether.  Generic in `p`, which the caller bounds. -/
++theorem safeTransfer_call {v tw kw ρ p : B256} {S : List B256} {T : Conf}
++    (reads : Mem.Reads M I) (wf : Mem.Wf M) (ptr : I.sliceD 64 32 0 = p.toBytes)
++    (lo : 96 ≤ p.toNat) (hi : p.toNat + 0x200 < 2 ^ 256)
++    (run : Reach P cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_36ee_c134, []⟩ T)
++    (hT : AtExec T) :
++    (∃ f, T.f = .next (.exec .call) f) ∧
++      TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v := by
++  unfold t_36ee_c134 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_y
++  obtain ⟨M1, p', _, hp', r1, w1, s1, run⟩ := rr_mload_img project reads wf run hT
++  have n40 : (Bytes.toB256 [0x40]).toNat = 64 := by decide
++  rw [n40, ptr, B256.toB256_toBytes] at hp'
++  subst p'
++  repeat rr_y
++  obtain ⟨M2, I2, _, hI2, r2, w2, s2, _, run⟩ := rr_mstore_img project r1 w1 run hT
++  repeat rr_y
++  obtain ⟨M3, I3, _, hI3, r3, w3, s3, _, run⟩ := rr_mstore_img project r2 w2 run hT
++  repeat rr_y
++  obtain ⟨_, T1, inner, rfl⟩ := rr_callInto (E := []) (g := t_3601_c177) (by decide) rfl
++    (by decide) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]) run hT
++  clear run
++  have run := inner
++  clear inner
++  replace hT := AtExec.below.mp hT
++  unfold t_3601_c177 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_y
++  obtain ⟨M4, q, _, hq, r4, w4, s4, run⟩ := rr_mload_img project r3 w3 run hT
++  repeat rr_y
++  obtain ⟨M5, I5, _, hI5, r5, w5, s5, _, run⟩ := rr_mstore_img project r4 w4 run hT
++  repeat rr_y
++  obtain ⟨M6, I6, _, hI6, r6, w6, s6, _, run⟩ := rr_mstore_img project r5 w5 run hT
++  repeat rr_y
++  obtain ⟨M7, w, _, hw, r7, w7, s7, run⟩ := rr_mload_img project r6 w6 run hT
++  repeat rr_y
++  obtain ⟨M8, I8, _, hI8, r8, w8, s8, _, run⟩ := rr_mstore_img project r7 w7 run hT
++  repeat rr_y
++  have t24 : (p + Bytes.toB256 [36]).toNat = p.toNat + 36 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [36]).toNat = 36 by decide]; omega
++  have t44 : (p + Bytes.toB256 [68]).toNat = p.toNat + 68 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [68]).toNat = 68 by decide]; omega
++  have n64 : (Bytes.toB256 [64]).toNat = 64 := by decide
++  rw [t24] at hI2
++  rw [t44] at hI3
++  rw [n64, hI3, Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI2,
++    Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), ptr, B256.toB256_toBytes] at hq
++  subst q
++  have len : Bytes.toB256 [100] + p - p - Bytes.toB256 [32] = 0x44 := by
++    apply B256.toNat_inj
++    have hp := B256.toNat_lt p
++    simp only [B256.toNat_sub, B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [100]).toNat = 100 by decide,
++      show (Bytes.toB256 [32]).toNat = 32 by decide, show (0x44 : B256).toNat = 68 by decide]
++    omega
++  rw [len] at hI5
++  obtain ⟨_, _, entry, run⟩ := rr_jump run hT
++  rw [show cert.prog[170]? = some t_3724_c170 from rfl] at entry
++  cases entry
++  unfold t_3724_c170 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_y
++  obtain ⟨_, T2, inner, rfl⟩ := rr_callInto (E := [5, 58, 158, 173]) (g := t_378a_c190)
++    (by decide +kernel) rfl (by decide +kernel)
++    (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]) run hT
++  clear run
++  have run := inner
++  clear inner
++  replace hT := AtExec.below.mp hT
++  unfold t_378a_c190 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_y
++  obtain ⟨M9, r, _, hr, r9, w9, s9, run⟩ := rr_mload_img project r8 w8 run hT
++  repeat rr_y
++  obtain ⟨_, D, callee, run⟩ :=
++    rr_callOver (E := [196, 203]) (by decide +kernel) rfl (by decide) run hT
++  rw [n64] at hI6 hr
++  have t20 : (p + Bytes.toB256 [32]).toNat = p.toNat + 32 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [32]).toNat = 32 by decide]; omega
++  rw [t20] at hI8 hw
++  rw [hI8, Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI6,
++    show (32 : Nat) = (Bytes.toB256 [100] + p).toBytes.length from rfl, Bytes.sliceD_writeAt,
++    B256.toB256_toBytes] at hr
++  subst r
++  simp only [List.set_cons_zero, List.set_cons_succ, Fin.isValue, Fin.val_one, Fin.val_zero,
++    Fin.val_two] at callee
++  have lenAt : Bytes.toB256 (I8.sliceD p.toNat 32 0) = 0x44 := by
++    rw [hI8, Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI6,
++      Bytes.sliceD_writeAt_after _ _ _ _ _ (by rw [B256.length_toBytes]; omega), hI5,
++      show (32 : Nat) = (0x44 : B256).toBytes.length from rfl, Bytes.sliceD_writeAt,
++      B256.toB256_toBytes]
++  obtain ⟨M10, I10, _, rfl, r10, w10, s10, facts⟩ := copy_returned project r9 w9 lenAt callee
++  have t100 : (Bytes.toB256 [100] + p).toNat = p.toNat + 100 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [100]).toNat = 100 by decide]; omega
++  obtain ⟨win, below⟩ := facts (by omega) (by omega)
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_y; rr_y
++  obtain ⟨M11, r', _, hr', r11, w11, s11, run⟩ := rr_mload_img project r10 w10 run hT
++  have fp : I10.sliceD 64 32 0 = (Bytes.toB256 [100] + p).toBytes := by
++    rw [sliceD_ext (fun k hk => below _ (by omega)), hI8,
++      Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI6,
++      show (32 : Nat) = (Bytes.toB256 [100] + p).toBytes.length from rfl, Bytes.sliceD_writeAt]
++  rw [n64, fp, B256.toB256_toBytes] at hr'
++  subst r'
++  repeat rr_y
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  rcases Reach.exec run with here | ⟨_, _, rest⟩
++  swap
++  · exact (Reach.false_of_execFree (E := [57, 59, 139, 197, 198, 204]) (by decide +kernel) rest hT
++      (by decide +kernel) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
++  subst here
++  have t68 : (Bytes.toB256 [100] + p + 68 - (Bytes.toB256 [100] + p)).toNat = 68 := by
++    have hp := B256.toNat_lt p
++    simp only [B256.toNat_sub, B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [100]).toNat = 100 by decide,
++      show (68 : B256).toNat = 68 by decide]
++    omega
++  refine ⟨⟨_, rfl⟩, _, _, _, _, _, _, rfl, ?_⟩
++  show (M11.read _ _).1 = _
++  rw [r11.read, t68, t100]
++  have h10 : I10.sliceD (p.toNat + 100) 68 0 = I8.sliceD (p.toNat + 32) 68 0 := by
++    apply List.ext_getD' 0 (by rw [sliceD_len, sliceD_len])
++    intro k
++    rw [getD_sliceD', getD_sliceD']
++    split_ifs with hk
++    · rw [← t100, win k hk]
++    · rfl
++  rw [h10, window_bytes lo hI2 hI3 hI5 hI6 hw hI8]
++  rfl
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+-- 
+2.43.0
+
