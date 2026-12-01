@@ -1,0 +1,89 @@
+{
+  "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:311c9bd00e20e9d0511d5bf0816cdbde36fac47d30572c25edaf5fd7b23c1811), run on 1 December 2026 with RPC_URL=https://rpc.usebrainchain.com; local runs, so the verdicts are not signed",
+  "kit": "0b7be8f7fc209e39bed8460a734f75513a6e9f7f0951f10094158aa3ee724f31",
+  "admission": {
+    "head": "a8923b69ba11bf646075deeb0c36d3df5b86a2a7",
+    "tree": "69e57a3ebf86815cfdcfae07fb64e570c86e5b87",
+    "lean": "v4.35.0",
+    "codeSha256": "1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f",
+    "codeBytes": 10011,
+    "steps": {
+      "mathlib cache": 63.4,
+      "build": 72.4,
+      "challenge": 2.2,
+      "kernel replay": 186.8
+    },
+    "seconds": 340.8
+  },
+  "admissionNote": "The kit was admitted into a directory an earlier kit had used. Its model was rebuilt, and Mathlib's cache came out readable by its owner only, so the reference check inside admission could not run (code 2, environment). After making the kit directory readable by every user, the reference and the other three were checked as below.",
+  "chain": {
+    "chainId": 274663,
+    "readAt": 6296
+  },
+  "verdicts": [
+    {
+      "decl": "BrainChainKit.Executor.clearVeto_requires_admin",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 17.8,
+      "solution": "solutions/clearVeto_requires_admin.lean",
+      "solutionSha256": "6669c15c781436875d765d8def39aaf4083757bd50dba42c94d2adaf0257658b",
+      "codeSha256": "1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.clearVeto_requires_admin about the bytes with SHA-256 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f"
+    },
+    {
+      "decl": "BrainChainKit.Executor.execute_requires_open_change",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 17.7,
+      "solution": "solutions/execute_requires_open_change.lean",
+      "solutionSha256": "7e464a1d03dbb14d0b6039a6d895049932158ee9395ef115204a53b68336c386",
+      "codeSha256": "1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.execute_requires_open_change about the bytes with SHA-256 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f"
+    },
+    {
+      "decl": "BrainChainKit.Executor.setGuardian_requires_admin",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 17.8,
+      "solution": "solutions/setGuardian_requires_admin.lean",
+      "solutionSha256": "0986da714893ac8f6bd054f57f69d13bb90c39199358e57e92c6523971306eb7",
+      "codeSha256": "1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.setGuardian_requires_admin about the bytes with SHA-256 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f"
+    },
+    {
+      "decl": "BrainChainKit.Executor.veto_requires_guardian",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 18.9,
+      "solution": "solutions/veto_requires_guardian.lean",
+      "solutionSha256": "f22a79ff72c08f8c09b62bddd19118bd799e2ea0a8342bd83960e0dd8620dc4a",
+      "codeSha256": "1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.veto_requires_guardian about the bytes with SHA-256 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f"
+    }
+  ]
+}

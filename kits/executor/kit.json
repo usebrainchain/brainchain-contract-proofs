@@ -1,0 +1,93 @@
+{
+  "format": 2,
+  "name": "brainchain-executor",
+  "contract": {
+    "chainId": 274663,
+    "address": "0x0eDd6c7dC362BC8ee4601A09d72eB7c651FcD88f",
+    "block": 6296,
+    "codeSha256": "1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f",
+    "codeBytes": 10011
+  },
+  "model": {
+    "repo": "https://github.com/skbaek/blanc.git",
+    "base": "bdb298483ac6cf82e70732df378aa8b443f7ec1c",
+    "patches": [
+      {
+        "sha256": "e3e5f57814b58a96b075d4a7963dee4a4851d5906ac5b1bd56316f21b62efb1c",
+        "bytes": 877,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0001-lift-skip-jumpdest-bytes-in-the-cbor-trailer-when-sc.patch"
+      },
+      {
+        "sha256": "bd07117764b889d5417d2d83c99def5c80267560d2538eb7c40c063a2ef41a75",
+        "bytes": 1704711,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0002-lift-register-the-guardian-gate-and-task-board-runti.patch"
+      },
+      {
+        "sha256": "9761d8c6c8685028112e163d8d1cde5cda5be261f2565c742b39736155a6ca06",
+        "bytes": 62575,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0003-brainchain-who-can-pause-the-task-board-through-the.patch"
+      },
+      {
+        "sha256": "b2b8f8a133286da54c98cb1fe0d22fd3509fa56b23beb6954c514264168269dc",
+        "bytes": 869997,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0004-lift-register-the-decision-executor-runtime-of-brain.patch"
+      },
+      {
+        "sha256": "e0bc6bcd1e52bcbfb82340db32f0f8174fefa15f934b3569efaa9aa8a3e27d2f",
+        "bytes": 66131,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0005-brainchain-who-can-veto-or-clear-a-veto-at-the-execu.patch"
+      }
+    ],
+    "head": "a8923b69ba11bf646075deeb0c36d3df5b86a2a7",
+    "tree": "69e57a3ebf86815cfdcfae07fb64e570c86e5b87",
+    "library": "Blanc",
+    "code": "Blanc.Lift.BrainChain.Executor.code",
+    "modules": [
+      "Blanc.Lift.BrainChain.Gate.Cert",
+      "Blanc.Lift.BrainChain.Gate.Check",
+      "Blanc.Lift.BrainChain.Gate.Jumps",
+      "Blanc.Lift.BrainChain.GateWs.Ann",
+      "Blanc.Lift.BrainChain.GateWs.Check0",
+      "Blanc.Lift.BrainChain.GateWs.Check",
+      "Blanc.Lift.BrainChain.Board.Cert",
+      "Blanc.Lift.BrainChain.Board.CheckTries",
+      "Blanc.Lift.BrainChain.Board.CheckPart0",
+      "Blanc.Lift.BrainChain.Board.CheckPart1",
+      "Blanc.Lift.BrainChain.Board.CheckPart2",
+      "Blanc.Lift.BrainChain.Board.CheckPart3",
+      "Blanc.Lift.BrainChain.Board.Check",
+      "Blanc.Lift.BrainChain.Board.Jumps",
+      "Blanc.Lift.BrainChain.BoardWs.Ann",
+      "Blanc.Lift.BrainChain.BoardWs.Check0",
+      "Blanc.Lift.BrainChain.BoardWs.Check1",
+      "Blanc.Lift.BrainChain.BoardWs.Check2",
+      "Blanc.Lift.BrainChain.BoardWs.Check3",
+      "Blanc.Lift.BrainChain.BoardWs.Check",
+      "Blanc.Lift.BrainChain.Walk",
+      "Blanc.Lift.BrainChain.Gate.Guards",
+      "Blanc.Lift.BrainChain.Gate.Writes",
+      "Blanc.Lift.BrainChain.Board.Guards",
+      "Blanc.Lift.BrainChain.Board.Writes",
+      "Blanc.Lift.BrainChain.Executor.Cert",
+      "Blanc.Lift.BrainChain.Executor.CheckTries",
+      "Blanc.Lift.BrainChain.Executor.CheckPart0",
+      "Blanc.Lift.BrainChain.Executor.CheckPart1",
+      "Blanc.Lift.BrainChain.Executor.CheckPart2",
+      "Blanc.Lift.BrainChain.Executor.CheckPart3",
+      "Blanc.Lift.BrainChain.Executor.Check",
+      "Blanc.Lift.BrainChain.Executor.Jumps",
+      "Blanc.Lift.BrainChain.Query",
+      "Blanc.Lift.BrainChain.Executor.Guards",
+      "Blanc.Lift.BrainChain.Executor.Execute"
+    ]
+  },
+  "challenge": {
+    "sha256": "901863a3fafeec9bcfa59f2fe742c41f5032fde75deb0a81f048e92a4ce34be2",
+    "bytes": 3344
+  },
+  "reference": {
+    "decl": "BrainChainKit.Executor.veto_requires_guardian",
+    "sha256": "f22a79ff72c08f8c09b62bddd19118bd799e2ea0a8342bd83960e0dd8620dc4a",
+    "bytes": 171
+  }
+}

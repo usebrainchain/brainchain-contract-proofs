@@ -1,24 +1,27 @@
 # A recorded run
 
-`./check.sh`, the controls and BrainChain's checker, run on 1 December 2026 on an x86-64 Linux machine (Ubuntu 24.04.5, 8 vCPUs, 30 GB of memory) against BrainChain mainnet at block 6296. Home paths are shortened to `~`.
+`./check.sh`, the controls and BrainChain's checker, run on 1 December 2026 on an x86-64 Linux machine (Ubuntu 24.04.5, 8 vCPUs, 30 GB of memory) against BrainChain mainnet, at blocks 6296 to 6301. Home paths are shortened to `~`.
 
 ## check.sh
 
-`./check.sh` passed at commit `80c99ce` of this repository in 5 min 49 s, in a fresh `WORK` directory: Blanc fetched from its author's repository, the three patches applied, every Blanc and BrainChain module the theorems need built from source. The Lean toolchain and the Mathlib cache were already on the machine, so their downloads (about 1.5 minutes on a first run) are not in the figure. The patches rebuilt Blanc commit `89ba95daed787837c8424a63897c4d68b8b7b3a8` hash for hash (tree `f0ab2b69`). The largest single process reached 6.2 GB.
+`./check.sh` passed at commit `3b60176` of this repository in 5 min 34 s, in a fresh `WORK` directory: Blanc fetched from its author's repository, the five patches applied, every Blanc and BrainChain module the theorems need built. The Lean toolchain and the Mathlib cache were already on the machine, so their downloads (about 1.5 minutes on a first run) are not in the figure. The patches rebuilt Blanc commit `a8923b69ba11bf646075deeb0c36d3df5b86a2a7` hash for hash (tree `69e57a3e`). The largest single process reached 6.0 GB. An earlier run at commit `80c99ce`, with the first three patches, passed in 5 min 49 s and rebuilt `89ba95d`.
 
-All 13 theorems in `lean/Axioms.lean` depend on `[propext, Classical.choice, Quot.sound]` and nothing else.
+All 19 theorems in `lean/Axioms.lean` depend on `[propext, Classical.choice, Quot.sound]` and nothing else.
 
 ```
 
 == host
-cores 8, memory 30 GB, free disk 27 GB under ~/cp/work
+cores 8, memory 30 GB, free disk 8 GB under ~/cp/work
+warning: the check needs about 8 GB under ~/cp/work, plus 3.5 GB for the toolchain and downloads
 
 == sources: Blanc bdb298483ac6cf82e70732df378aa8b443f7ec1c plus lean/patches
+a8923b6 brainchain: who can veto or clear a veto at the executor, and when a change can run
+a8774f9 lift: register the decision executor runtime of brainchain 3.6.0
 89ba95d brainchain: who can pause the task board, through the gate and on the board
 cb29454 lift: register the guardian gate and task board runtimes of brainchain 3.6.0
 92088ee lift: skip jumpdest bytes in the cbor trailer when scanning opcodes
-HEAD 89ba95daed787837c8424a63897c4d68b8b7b3a8; toolchain leanprover/lean4:v4.35.0, dependency pins unchanged from Blanc
--- 3s
+HEAD a8923b69ba11bf646075deeb0c36d3df5b86a2a7; toolchain leanprover/lean4:v4.35.0, dependency pins unchanged from Blanc
+-- 9s
 
 == lean toolchain
 elan 4.4.0 (3cc76985a 2026-11-18)
@@ -27,15 +30,15 @@ Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d
 
 == mathlib cache
 Decompressed 9030 already-cached file(s)
-Completed successfully in 23606 ms!
--- 64s
+Completed successfully in 23976 ms!
+-- 65s
 
 == build the BrainChain modules (log: ~/cp/work/logs/build.log)
-Build completed successfully (1211 jobs).
--- 126s
+Build completed successfully (1265 jobs).
+-- 69s
 
 == trust surface: no sorry, admit, native_decide, implemented_by, extern, axiom, opaque or unsafe
-25 Lean modules added by the patches, plus lean/Claims.lean: clean
+36 Lean modules added by the patches, plus lean/Claims.lean: clean
 -- 0s
 
 == the certified bytes are the deployed contracts
@@ -43,17 +46,19 @@ gate: certified bytes 1480, sha256 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c5
 gate: eth_getCode(0x3e5e23a5fF6548958ab3dDf42c51A59713cE550C) on chain 274663 is identical
 board: certified bytes 17313, sha256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea
 board: eth_getCode(0xf72857aABB25Fe1393b57d2356A090A7000ED13e) on chain 274663 is identical
+executor: certified bytes 10011, sha256 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f
+executor: eth_getCode(0x0eDd6c7dC362BC8ee4601A09d72eB7c651FcD88f) on chain 274663 is identical
 -- 2s
 
 == exact statements (lean/Claims.lean)
-26 pinned statements match the theorems
--- 2s
+44 pinned statements match the theorems
+-- 3s
 
 == axioms (lean/Axioms.lean)
-13 theorems, none beyond propext, Classical.choice and Quot.sound
+19 theorems, none beyond propext, Classical.choice and Quot.sound
 -- 2s
 
-== kernel replay with leanchecker (25 modules, 4 at a time)
+== kernel replay with leanchecker (36 modules, 4 at a time)
 ok   Blanc.Lift.BrainChain.Board.Cert
 ok   Blanc.Lift.BrainChain.Board.Check
 ok   Blanc.Lift.BrainChain.Board.CheckPart0
@@ -70,6 +75,16 @@ ok   Blanc.Lift.BrainChain.BoardWs.Check0
 ok   Blanc.Lift.BrainChain.BoardWs.Check1
 ok   Blanc.Lift.BrainChain.BoardWs.Check2
 ok   Blanc.Lift.BrainChain.BoardWs.Check3
+ok   Blanc.Lift.BrainChain.Executor.Cert
+ok   Blanc.Lift.BrainChain.Executor.Check
+ok   Blanc.Lift.BrainChain.Executor.CheckPart0
+ok   Blanc.Lift.BrainChain.Executor.CheckPart1
+ok   Blanc.Lift.BrainChain.Executor.CheckPart2
+ok   Blanc.Lift.BrainChain.Executor.CheckPart3
+ok   Blanc.Lift.BrainChain.Executor.CheckTries
+ok   Blanc.Lift.BrainChain.Executor.Execute
+ok   Blanc.Lift.BrainChain.Executor.Guards
+ok   Blanc.Lift.BrainChain.Executor.Jumps
 ok   Blanc.Lift.BrainChain.Gate.Cert
 ok   Blanc.Lift.BrainChain.Gate.Check
 ok   Blanc.Lift.BrainChain.Gate.Guards
@@ -78,18 +93,18 @@ ok   Blanc.Lift.BrainChain.Gate.Writes
 ok   Blanc.Lift.BrainChain.GateWs.Ann
 ok   Blanc.Lift.BrainChain.GateWs.Check
 ok   Blanc.Lift.BrainChain.GateWs.Check0
+ok   Blanc.Lift.BrainChain.Query
 ok   Blanc.Lift.BrainChain.Walk
--- 150s
+-- 183s
 
-
-PASS: 13 theorems about BrainChain contracts on chain 274663, on bytes identical to the chain, in 5 min 49 s
+PASS: 19 theorems about BrainChain contracts on chain 274663, on bytes identical to the chain, in 5 min 34 s
 ```
 
 ## Controls
 
 Run from `work/blanc` after the check.
 
-`python3 -I controls/statement-mutants.py`: 12 of 12 rejected.
+`python3 -I controls/statement-mutants.py`: 18 of 18 rejected.
 
 ```
 S01 safe address moved by one: rejected (Tactic `decide` proved that the proposition)
@@ -104,7 +119,13 @@ S09 board guardian read from slot 6: rejected (Application type mismatch: The ar
 S10 guardian replaced by the guardian: rejected (Type mismatch)
 S11 board pause by the guardian only: rejected (Type mismatch)
 S12 paused word written by setGuardian is left out: rejected (Application type mismatch: The argument)
-12 of 12 statement mutants rejected
+S13 executor's DecisionLog moved by one: rejected (Tactic `decide` proved that the proposition)
+S14 owner() selector changed: rejected (Tactic `decide` proved that the proposition)
+S15 executor guardian read from slot 4: rejected (Application type mismatch: The argument)
+S16 changes read from mapping slot 8: rejected ((deterministic) timeout at `whnf`, maximum number of heartbeats (20000)
+S17 executed read from byte 10: rejected (maximum recursion depth has been reached)
+S18 grace period one second shorter: rejected (Type mismatch)
+18 of 18 statement mutants rejected
 ```
 
 `bash controls/gate-unpause-mutant.sh`: the mutant (sha256 `8fa7a448ea9cdeb597da6fa9571d5a401748e4e4316c4bb16883eaf1ed4a64cf`) yields a certificate that checks against its bytes; the proof of `setPaused_body`, on which `setPaused_requires_safe_or_watcher` rests, fails on it (lines 284 to 314 of the copied `Gate/Guards.lean`: the branch fact it needs is no longer the one the bytes give).
@@ -113,15 +134,17 @@ S12 paused word written by setGuardian is left out: rejected (Application type m
 
 ## The source and the seats
 
-`scripts/rebuild.sh`: usebrainchain/brainchain at `v3.6.0`, built with solc 0.8.24, gives 1,480 and 17,313 bytes, identical to `onchain/` once the immutables are filled in, metadata aside.
+`scripts/rebuild.sh`: usebrainchain/brainchain at `v3.6.0`, built with solc 0.8.24, gives 1,480, 17,313 and 10,011 bytes, identical to `onchain/` once the immutables are filled in, metadata aside.
 
-`scripts/seats.sh` at block 6296: the gate's watcher is `0xc29d469ad0b802b8cf65e1c38fccf1428bcbab13`, the board's guardian is the gate, its paused flag is 0, its owner is the decision executor, and the executor's guardian is the gate.
+`scripts/seats.sh` at block 6301: the gate's watcher is `0xc29d469ad0b802b8cf65e1c38fccf1428bcbab13`, the board's guardian is the gate, its paused flag is 0, its owner is the decision executor, the executor's guardian is the gate and its time lock 172,800 s, the DecisionLog's `owner()` is the admin timelock `0xb23f49390061b1e7faf0f99b146e491ee1574b1e`, and the Safe proposes there with a minimum delay of 172,800 s.
 
 ## lean-check
 
-lean-check v0.2.0 (`664b45a`), its kit image built from `kit/Dockerfile`, `RPC_URL=https://rpc.usebrainchain.com`. Both kits were admitted: the chain returned the pinned bytes at block 6296, the model rebuilt head `89ba95d` and tree `f0ab2b69`, its 25 changed modules and `Challenge.lean` replayed through the kernel, and the reference solution passed. Admitting the gate kit took 9 minutes (Mathlib cache 88 s, build 279 s, kernel replay 157 s); the board kit reused the built model and took 3 minutes.
+lean-check v0.2.0 (`664b45a`), its kit image built from `kit/Dockerfile`, `RPC_URL=https://rpc.usebrainchain.com`. The gate and board kits were admitted against the three-patch model: the chain returned the pinned bytes at block 6296, the model rebuilt head `89ba95d` and tree `f0ab2b69`, its 25 changed modules and `Challenge.lean` replayed through the kernel, and the reference solution passed. Admitting the gate kit took 9 minutes (Mathlib cache 88 s, build 279 s, kernel replay 157 s); the board kit reused the built model and took 3 minutes.
 
-Every theorem was then checked as a delivery in a fresh container without network. All nine were accepted, each in about 16 seconds, with the axioms `propext`, `Classical.choice` and `Quot.sound`:
+The executor kit pins the five-patch model (head `a8923b6`, tree `69e57a3e`) and was admitted into the directory the board kit had used, in 5 min 41 s (Mathlib cache 63 s, build 72 s, kernel replay 187 s). The rebuilt model's Mathlib files came out readable by their owner only, so the checker's container, which runs as another user, could not read them and the reference check inside admission ended undecided (code 2, environment). After making the kit directory readable by every user, all four executor checks ran.
+
+Every theorem was checked as a delivery in a fresh container without network. All thirteen were accepted, each in 16 to 19 seconds, with the axioms `propext`, `Classical.choice` and `Quot.sound`:
 
 | Kit | Kit id | Theorem | Verdict |
 |---|---|---|---|
@@ -134,5 +157,9 @@ Every theorem was then checked as a delivery in a fresh container without networ
 | board | | `setGuardian_requires_owner` | accepted |
 | board | | `setOwner_requires_owner` | accepted |
 | board | | `pausedWord_writes` | accepted |
+| executor | `0b7be8f7…4f31` | `veto_requires_guardian` | accepted |
+| executor | | `clearVeto_requires_admin` | accepted |
+| executor | | `setGuardian_requires_admin` | accepted |
+| executor | | `execute_requires_open_change` | accepted |
 
-A control delivery that offers `setWatcher_requires_safe` as a proof of `veto_requires_safe_or_watcher` was rejected at the `compile proof` stage with a type mismatch. The full verdicts are in `kits/gate/verdicts.json` and `kits/board/verdicts.json`. These were local runs of the checker, so the verdicts carry no signature.
+A control delivery that offers `setWatcher_requires_safe` as a proof of `veto_requires_safe_or_watcher` was rejected at the `compile proof` stage with a type mismatch. The full verdicts are in `kits/*/verdicts.json`. These were local runs of the checker, so the verdicts carry no signature.
