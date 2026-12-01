@@ -1,0 +1,41 @@
+{
+ "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:311c9bd00e20e9d0511d5bf0816cdbde36fac47d30572c25edaf5fd7b23c1811), run on 1 December 2026 with RPC_URL=https://rpc.usebrainchain.com; local runs, so the verdicts are not signed",
+ "kit": "999dce04ea7dc2928212b8c5a5b0b0c65d90b49f619bc9def56853e66f7b83f6",
+ "admission": {
+  "head": "15728d9bf6608ff2e78dcd541a7e64eee1f3e2ef",
+  "tree": "5b43ca964fe27e53d767e46b77dff64b6184ecb4",
+  "lean": "v4.35.0",
+  "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+  "codeBytes": 17313,
+  "steps": {
+   "elan": 0.1,
+   "mathlib cache": 86.7,
+   "build": 306.4,
+   "challenge": 2.4,
+   "kernel replay": 201.5
+  },
+  "seconds": 607.7
+ },
+ "chain": {
+  "chainId": 274663,
+  "readAt": 6296
+ },
+ "verdicts": [
+  {
+   "decl": "BrainChainKit.BoardPayments.finalize_refunds_poster",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.3,
+   "solution": "solutions/finalize_refunds_poster.lean",
+   "solutionSha256": "acb62d30fc8c6cd19ab6da6ffa86d264e61db6920ef724df547c232e411955db",
+   "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.BoardPayments.finalize_refunds_poster about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+  }
+ ]
+}

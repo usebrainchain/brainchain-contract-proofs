@@ -177,4 +177,6 @@ Every theorem was checked as a delivery in a fresh container without network. Al
 | executor | | `execute_requires_open_change` | accepted |
 | executor | | `execute_marks_before_call` | accepted |
 
+Board payments kit (`kits/board-payments`, kit `999dce04…83f6`, the eight-patch model, head `15728d9`, tree `5b43ca96`): admission 607.7 s on compute-1 (Mathlib cache 86.7 s, build 306.4 s, kernel replay 201.5 s); `finalize_refunds_poster` accepted in 16.3 s with `propext`, `Classical.choice`, `Quot.sound`. The reference check inside admission is that verdict; there are no further deliveries yet.
+
 A control delivery that offers `setWatcher_requires_safe` as a proof of `veto_requires_safe_or_watcher` was rejected at the `compile proof` stage with a type mismatch. The full verdicts are in `kits/*/verdicts.json`. These were local runs of the checker, so the verdicts carry no signature.
