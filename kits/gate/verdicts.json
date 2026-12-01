@@ -1,0 +1,113 @@
+{
+  "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:311c9bd00e20e9d0511d5bf0816cdbde36fac47d30572c25edaf5fd7b23c1811), run on 1 December 2026 with RPC_URL=https://rpc.usebrainchain.com; local runs, so the verdicts are not signed",
+  "kit": "62422e0b497244640635ac8591f4d388985855e83e2ef4bcc4b1f7e145517087",
+  "admission": {
+    "head": "89ba95daed787837c8424a63897c4d68b8b7b3a8",
+    "tree": "f0ab2b69d43957d576c2588e423f4f79accbd870",
+    "lean": "v4.35.0",
+    "codeSha256": "3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1",
+    "codeBytes": 1480,
+    "steps": {
+      "elan": 0.1,
+      "mathlib cache": 88.2,
+      "build": 278.6,
+      "challenge": 2.4,
+      "kernel replay": 156.5
+    },
+    "seconds": 536.0
+  },
+  "chain": {
+    "chainId": 274663,
+    "readAt": 6296
+  },
+  "verdicts": [
+    {
+      "decl": "BrainChainKit.Gate.setPaused_requires_safe_or_watcher",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.2,
+      "solution": "solutions/setPaused_requires_safe_or_watcher.lean",
+      "solutionSha256": "d087e413a9441d6e9c2f8e808e1488ceb4695a5762c32f939fa723116ff1cf0f",
+      "codeSha256": "3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Gate.setPaused_requires_safe_or_watcher about the bytes with SHA-256 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
+    },
+    {
+      "decl": "BrainChainKit.Gate.setWatcher_requires_safe",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.1,
+      "solution": "solutions/setWatcher_requires_safe.lean",
+      "solutionSha256": "8a5cef917f09e9a579c2e457459174d4980a1ab7a16f95ee99ae84bca57bd433",
+      "codeSha256": "3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Gate.setWatcher_requires_safe about the bytes with SHA-256 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
+    },
+    {
+      "decl": "BrainChainKit.Gate.storage_writes",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.3,
+      "solution": "solutions/storage_writes.lean",
+      "solutionSha256": "1084496495f054652f6110397f9927618848d29b3c86b540a809fd038dd2591b",
+      "codeSha256": "3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Gate.storage_writes about the bytes with SHA-256 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
+    },
+    {
+      "decl": "BrainChainKit.Gate.unpause_requires_safe",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.1,
+      "solution": "solutions/unpause_requires_safe.lean",
+      "solutionSha256": "b350e2be5fc7d61bb5f93c71fd66152304814c05227bd84cd6327e53a4d19c6e",
+      "codeSha256": "3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Gate.unpause_requires_safe about the bytes with SHA-256 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
+    },
+    {
+      "decl": "BrainChainKit.Gate.veto_requires_safe_or_watcher",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.1,
+      "solution": "solutions/veto_requires_safe_or_watcher.lean",
+      "solutionSha256": "6388dd7cf7482afb4caad943c01d11d067e630b904cdd0b96e1714c899727443",
+      "codeSha256": "3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Gate.veto_requires_safe_or_watcher about the bytes with SHA-256 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
+    }
+  ],
+  "control": {
+    "what": "a solution that offers setWatcher_requires_safe as a proof of veto_requires_safe_or_watcher",
+    "decl": "BrainChainKit.Gate.veto_requires_safe_or_watcher",
+    "code": 1,
+    "accepted": false,
+    "stage": "compile proof",
+    "reason": "the proof file does not compile: 4:2: Type mismatch"
+  }
+}

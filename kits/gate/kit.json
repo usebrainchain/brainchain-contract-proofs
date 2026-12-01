@@ -1,0 +1,72 @@
+{
+  "format": 2,
+  "name": "brainchain-gate",
+  "contract": {
+    "chainId": 274663,
+    "address": "0x3e5e23a5fF6548958ab3dDf42c51A59713cE550C",
+    "block": 6296,
+    "codeSha256": "3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1",
+    "codeBytes": 1480
+  },
+  "model": {
+    "repo": "https://github.com/skbaek/blanc.git",
+    "base": "bdb298483ac6cf82e70732df378aa8b443f7ec1c",
+    "patches": [
+      {
+        "sha256": "e3e5f57814b58a96b075d4a7963dee4a4851d5906ac5b1bd56316f21b62efb1c",
+        "bytes": 877,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/80c99ce561dabef0ecfff35bf01dce25f6ce864d/lean/patches/0001-lift-skip-jumpdest-bytes-in-the-cbor-trailer-when-sc.patch"
+      },
+      {
+        "sha256": "bd07117764b889d5417d2d83c99def5c80267560d2538eb7c40c063a2ef41a75",
+        "bytes": 1704711,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/80c99ce561dabef0ecfff35bf01dce25f6ce864d/lean/patches/0002-lift-register-the-guardian-gate-and-task-board-runti.patch"
+      },
+      {
+        "sha256": "9761d8c6c8685028112e163d8d1cde5cda5be261f2565c742b39736155a6ca06",
+        "bytes": 62575,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/80c99ce561dabef0ecfff35bf01dce25f6ce864d/lean/patches/0003-brainchain-who-can-pause-the-task-board-through-the.patch"
+      }
+    ],
+    "head": "89ba95daed787837c8424a63897c4d68b8b7b3a8",
+    "tree": "f0ab2b69d43957d576c2588e423f4f79accbd870",
+    "library": "Blanc",
+    "code": "Blanc.Lift.BrainChain.Gate.code",
+    "modules": [
+      "Blanc.Lift.BrainChain.Gate.Cert",
+      "Blanc.Lift.BrainChain.Gate.Check",
+      "Blanc.Lift.BrainChain.Gate.Jumps",
+      "Blanc.Lift.BrainChain.GateWs.Ann",
+      "Blanc.Lift.BrainChain.GateWs.Check0",
+      "Blanc.Lift.BrainChain.GateWs.Check",
+      "Blanc.Lift.BrainChain.Board.Cert",
+      "Blanc.Lift.BrainChain.Board.CheckTries",
+      "Blanc.Lift.BrainChain.Board.CheckPart0",
+      "Blanc.Lift.BrainChain.Board.CheckPart1",
+      "Blanc.Lift.BrainChain.Board.CheckPart2",
+      "Blanc.Lift.BrainChain.Board.CheckPart3",
+      "Blanc.Lift.BrainChain.Board.Check",
+      "Blanc.Lift.BrainChain.Board.Jumps",
+      "Blanc.Lift.BrainChain.BoardWs.Ann",
+      "Blanc.Lift.BrainChain.BoardWs.Check0",
+      "Blanc.Lift.BrainChain.BoardWs.Check1",
+      "Blanc.Lift.BrainChain.BoardWs.Check2",
+      "Blanc.Lift.BrainChain.BoardWs.Check3",
+      "Blanc.Lift.BrainChain.BoardWs.Check",
+      "Blanc.Lift.BrainChain.Walk",
+      "Blanc.Lift.BrainChain.Gate.Guards",
+      "Blanc.Lift.BrainChain.Gate.Writes",
+      "Blanc.Lift.BrainChain.Board.Guards",
+      "Blanc.Lift.BrainChain.Board.Writes"
+    ]
+  },
+  "challenge": {
+    "sha256": "f5f91847663e4c654eebb5ff1e99e6b6d73977b3f8c810e07e9a1713c4b2a55c",
+    "bytes": 3141
+  },
+  "reference": {
+    "decl": "BrainChainKit.Gate.setPaused_requires_safe_or_watcher",
+    "sha256": "d087e413a9441d6e9c2f8e808e1488ceb4695a5762c32f939fa723116ff1cf0f",
+    "bytes": 187
+  }
+}

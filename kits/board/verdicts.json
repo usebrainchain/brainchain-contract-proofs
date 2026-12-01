@@ -1,0 +1,88 @@
+{
+  "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:311c9bd00e20e9d0511d5bf0816cdbde36fac47d30572c25edaf5fd7b23c1811), run on 1 December 2026 with RPC_URL=https://rpc.usebrainchain.com; local runs, so the verdicts are not signed",
+  "kit": "f1df40d4511a86480940d107a66462551322befada09fbf40993587e453d3581",
+  "admission": {
+    "head": "89ba95daed787837c8424a63897c4d68b8b7b3a8",
+    "tree": "f0ab2b69d43957d576c2588e423f4f79accbd870",
+    "lean": "v4.35.0",
+    "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+    "codeBytes": 17313,
+    "steps": {
+      "mathlib cache": 5.5,
+      "build": 1.6,
+      "challenge": 2.4,
+      "kernel replay": 156.4
+    },
+    "seconds": 172.4
+  },
+  "chain": {
+    "chainId": 274663,
+    "readAt": 6296
+  },
+  "verdicts": [
+    {
+      "decl": "BrainChainKit.Board.pausedWord_writes",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.5,
+      "solution": "solutions/pausedWord_writes.lean",
+      "solutionSha256": "ebf3b94903ec88c408be428683c20197bdb2a7e831304d29388c2dd9d103adff",
+      "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Board.pausedWord_writes about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+    },
+    {
+      "decl": "BrainChainKit.Board.setGuardian_requires_owner",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.4,
+      "solution": "solutions/setGuardian_requires_owner.lean",
+      "solutionSha256": "08e8689b9b96a61342d72398693208503b5a22b29d3524bd682cadaa599a8668",
+      "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Board.setGuardian_requires_owner about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+    },
+    {
+      "decl": "BrainChainKit.Board.setOwner_requires_owner",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.4,
+      "solution": "solutions/setOwner_requires_owner.lean",
+      "solutionSha256": "6a5cdacd96bb1f07f13f00adc53821428bb8f948a20aa4894b4ceb176b65cb19",
+      "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Board.setOwner_requires_owner about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+    },
+    {
+      "decl": "BrainChainKit.Board.setPaused_requires_guardian_or_owner",
+      "code": 0,
+      "accepted": true,
+      "stage": "done",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "seconds": 16.4,
+      "solution": "solutions/setPaused_requires_guardian_or_owner.lean",
+      "solutionSha256": "9c5ec94d995cd6723df749ab6d03c29be4df0e2b5bad6df325369f9370e83b07",
+      "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+      "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Board.setPaused_requires_guardian_or_owner about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+    }
+  ]
+}
