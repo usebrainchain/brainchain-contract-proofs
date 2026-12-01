@@ -15,31 +15,36 @@
       {
         "sha256": "e3e5f57814b58a96b075d4a7963dee4a4851d5906ac5b1bd56316f21b62efb1c",
         "bytes": 877,
-        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0001-lift-skip-jumpdest-bytes-in-the-cbor-trailer-when-sc.patch"
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/35932836b1c65ac227c34704053adf698f2a2e56/lean/patches/0001-lift-skip-jumpdest-bytes-in-the-cbor-trailer-when-sc.patch"
       },
       {
         "sha256": "bd07117764b889d5417d2d83c99def5c80267560d2538eb7c40c063a2ef41a75",
         "bytes": 1704711,
-        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0002-lift-register-the-guardian-gate-and-task-board-runti.patch"
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/35932836b1c65ac227c34704053adf698f2a2e56/lean/patches/0002-lift-register-the-guardian-gate-and-task-board-runti.patch"
       },
       {
         "sha256": "9761d8c6c8685028112e163d8d1cde5cda5be261f2565c742b39736155a6ca06",
         "bytes": 62575,
-        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0003-brainchain-who-can-pause-the-task-board-through-the.patch"
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/35932836b1c65ac227c34704053adf698f2a2e56/lean/patches/0003-brainchain-who-can-pause-the-task-board-through-the.patch"
       },
       {
         "sha256": "b2b8f8a133286da54c98cb1fe0d22fd3509fa56b23beb6954c514264168269dc",
         "bytes": 869997,
-        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0004-lift-register-the-decision-executor-runtime-of-brain.patch"
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/35932836b1c65ac227c34704053adf698f2a2e56/lean/patches/0004-lift-register-the-decision-executor-runtime-of-brain.patch"
       },
       {
         "sha256": "e0bc6bcd1e52bcbfb82340db32f0f8174fefa15f934b3569efaa9aa8a3e27d2f",
         "bytes": 66131,
-        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/3b60176d90343520a1aaef81c70d8d57ee9f917f/lean/patches/0005-brainchain-who-can-veto-or-clear-a-veto-at-the-execu.patch"
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/35932836b1c65ac227c34704053adf698f2a2e56/lean/patches/0005-brainchain-who-can-veto-or-clear-a-veto-at-the-execu.patch"
+      },
+      {
+        "sha256": "30feab8bcd06dc86fc76097abfdc2049efb87466caf2405da04f198e05018aff",
+        "bytes": 17653,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/35932836b1c65ac227c34704053adf698f2a2e56/lean/patches/0006-brainchain-execute-marks-the-change-executed-before-.patch"
       }
     ],
-    "head": "a8923b69ba11bf646075deeb0c36d3df5b86a2a7",
-    "tree": "69e57a3ebf86815cfdcfae07fb64e570c86e5b87",
+    "head": "63a8b91ff4956cdd9b47d31520e351b7c9f67eb2",
+    "tree": "1a20d75b247eb2e8d9f9f787ba5f110c3a699aac",
     "library": "Blanc",
     "code": "Blanc.Lift.BrainChain.Executor.code",
     "modules": [
@@ -78,12 +83,14 @@
       "Blanc.Lift.BrainChain.Executor.Jumps",
       "Blanc.Lift.BrainChain.Query",
       "Blanc.Lift.BrainChain.Executor.Guards",
-      "Blanc.Lift.BrainChain.Executor.Execute"
+      "Blanc.Lift.BrainChain.Executor.Execute",
+      "Blanc.Lift.BrainChain.ReachKit",
+      "Blanc.Lift.BrainChain.Executor.Marks"
     ]
   },
   "challenge": {
-    "sha256": "901863a3fafeec9bcfa59f2fe742c41f5032fde75deb0a81f048e92a4ce34be2",
-    "bytes": 3344
+    "sha256": "9d2c4cea15a7b9ac717d1591d2966ad6ed9ce52791890bc06071adb735028807",
+    "bytes": 4176
   },
   "reference": {
     "decl": "BrainChainKit.Executor.veto_requires_guardian",

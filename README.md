@@ -87,13 +87,15 @@ Read together: through the gate, a pause needs the Safe or the watcher and an un
 
 ## Payments
 
-The task board pays a bounty to the account that delivered the work only when the task's last grade or ruling accepted it, and refunds the poster otherwise. That is not proved here, either as a statement about every call or as an invariant of the board's balance. A per-call proof needs, beyond what this repository builds:
+The task board pays a bounty to the account that delivered the work only when the task's last grade or ruling accepted it, and refunds the poster otherwise. That is not proved here, either per entry point or as an invariant of the board's balance.
 
-- a statement that a run made a `CALL` with given calldata, like the stock token proofs' statement for `STATICCALL`, so that "the run paid only these accounts" can be said at all;
-- a walk of `finalize`, `rule` and `ruleAppeal` through `_settle` and `_settleBond`, reading the task record's fields (poster, payee, fee recipient, status, `accepted`) from their Keccak-addressed slots, and through SafeERC20's return-data check and the staking contract's queries;
-- for "the last grade or ruling accepted it", the decoding of the DecisionLog record each of those calls applies.
+The statement form exists: `ReachKit.lean` walks a frame's prefix to any external instruction it executes, whether or not the frame later succeeds, and `execute_marks_before_call` is its first use. A payment theorem would say, for every `CALL` node of a `finalize`, `rule` or `ruleAppeal` frame whose target word is the token and whose input window starts with `transfer(address,uint256)`, which recipient and amount the window holds. What a proof still needs:
 
-The balance invariant (bounties held equal the token balance) needs all of that for every entry point, and a history argument across calls.
+- the input window at the token `CALL`: SafeERC20 encodes `transfer(to, amount)` at the free pointer, which the staking contract's reply to `isWorkerId` has moved by an amount the reply chooses, so reading the window back needs the frame's memory bound (the gas premise of the stock token proofs' blocklist theorems) and reply-handling lemmas for that `STATICCALL` and for the `release` `CALL`;
+- one walk per stored status for `finalize` (open, hired and submitted tasks refund; graded and disputed ones pay or refund on the stored `accepted` flag; ruled and appealed ones on the stored ruling, with the appeal bond on its own path), reading the task record's fields from their Keccak-addressed slots;
+- for `rule` and `ruleAppeal`, which settle on the ruling they apply, the decoding of the DecisionLog `get()` reply that carries it.
+
+The balance invariant needs all of that for every entry point, and a history argument across calls.
 
 ## How it was checked
 
