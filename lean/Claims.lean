@@ -2,6 +2,7 @@ import Blanc.Lift.BrainChain.Gate.Writes
 import Blanc.Lift.BrainChain.Board.Writes
 import Blanc.Lift.BrainChain.Executor.Marks
 import Blanc.Lift.BrainChain.Board.Transfer
+import Blanc.Lift.BrainChain.Board.Finalize
 
 /-!
 # The exact statements, pinned
@@ -311,8 +312,50 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     (lo : 96 ≤ p.toNat) (hi : p.toNat + 0x200 < 2 ^ 256)
     (run : Reach P cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_36ee_c134, []⟩ T)
     (hT : AtExec T) :
-    (∃ f, T.f = .next (.exec .call) f) ∧
+    (∃ f, T.f = .next (.exec .call) f) ∧ T.d.state = b.state ∧
       TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v :=
   safeTransfer_call project reads wf ptr lo hi run hT
+
+-- BrainChain: Board.mask128
+example : mask128 = Bytes.toB256 [1] <<< (Bytes.toB256 [128]).toNat - Bytes.toB256 [1] := rfl
+
+-- BrainChain: Board.stakingTarget
+example : stakingTarget = addrMask &&& 0x1fd895474772081b20914839a9dd9042bcb60ff0 := rfl
+
+-- BrainChain: Board.ReleaseCall
+example (d : Devm) :
+    ReleaseCall d ↔ ∃ (g : B256) (rest : List B256), d.stack = g :: stakingTarget :: rest := Iff.rfl
+
+-- BrainChain: Board.finalizeSelector
+example : finalizeSelector = (0x05261aea : B256) := rfl
+
+-- BrainChain: Board.taskSlot
+example (id : B256) : taskSlot id = mapSlot id 10 := rfl
+
+-- BrainChain: Board.statusOf
+example (w : B256) :
+    statusOf w = 0xff &&& (w / 0x1000000000000000000000000000000000000000000000000) := rfl
+
+-- BrainChain: Board.finalize_refunds_poster
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = finalizeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call → ReleaseCall N.devm ∨
+      TransferAt N.devm tokenWord
+        (addrMask &&& N.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0)))
+        (mask128 &&& R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) :=
+  finalize_refunds_poster pc onCode stack memory selector fork apart hstatus chain external
 
 end Blanc.Lift.BrainChain.Board

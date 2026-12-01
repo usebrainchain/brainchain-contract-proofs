@@ -4,11 +4,13 @@
 
 ## check.sh
 
+Eighth patch (the settlement walk and `finalize_refunds_poster`): `./check.sh` PASS in 4 min 23 s, 23 theorems, 41 modules replayed. The theorem's premises are the usual frame ones, the stored status (1, 2 or 3) and that the record's second word is not slot 0; it says nothing about statuses 4 to 9, and the poster is read as stored at the call.
+
 Seventh patch (the safe-transfer helper lemma, first step of the payment rule): `./check.sh` PASS in 4 min 24 s, 21 theorems, 39 modules replayed.
 
 `./check.sh` passed at commit `3593283` of this repository in 4 min 41 s, in a fresh `WORK` directory: Blanc fetched from its author's repository, the six patches applied, every Blanc and BrainChain module the theorems need built. The Lean toolchain and the Mathlib cache were already on the machine, so their downloads (about 1.5 minutes on a first run) are not in the figure. The patches rebuilt Blanc commit `63a8b91ff4956cdd9b47d31520e351b7c9f67eb2` hash for hash (tree `1a20d75b`). The largest single process reached 6.0 GB. Earlier runs with the first three and the first five patches passed in 5 min 49 s and 5 min 34 s and rebuilt `89ba95d` and `a8923b6`.
 
-All 21 theorems in `lean/Axioms.lean` depend on `[propext, Classical.choice, Quot.sound]` and nothing else.
+All 23 theorems in `lean/Axioms.lean` depend on `[propext, Classical.choice, Quot.sound]` and nothing else.
 
 ```
 
@@ -139,6 +141,8 @@ S20 the external instruction is a STATICCALL: rejected (Tactic `rfl` failed: The
 `bash controls/gate-unpause-mutant.sh`: the mutant (sha256 `8fa7a448ea9cdeb597da6fa9571d5a401748e4e4316c4bb16883eaf1ed4a64cf`) yields a certificate that checks against its bytes; the proof of `setPaused_body`, on which `setPaused_requires_safe_or_watcher` rests, fails on it (lines 284 to 314 of the copied `Gate/Guards.lean`: the branch fact it needs is no longer the one the bytes give).
 
 `bash controls/transfer-selector-mutant.sh`: the board mutant (sha256 `12e4629adae2aa2842191e4becc85903313b2ceda30c4de2b46c22052bff1c21`, byte `0x3713` changed from `0xa9` to `0xa8`, so the helper encodes another selector) yields a certificate that checks against its bytes; the proof of `safeTransfer_call` fails on it at the step that reads the window's bytes back (`Transfer.lean:535`). `python3 controls/statement-mutants.py`: 26 of 26 statement mutants rejected (six new, on the helper's statement).
+
+`bash controls/refund-recipient-mutant.sh`: the board mutant (sha256 `2cb15d8f38818b3ad6a77bf81a6be7f119176eaff6c887ec476d80501ff4612a`, byte `0x2e11` changed from `0x83` to `0x82`, so a refund reads its recipient from another stack item) yields a certificate that checks against its bytes, and `safeTransfer_call` still holds on it; the settlement proof fails on it at `Settle.lean:446`, where the refund call's arguments are matched with the helper. `python3 controls/statement-mutants.py`: 34 of 34 statement mutants rejected (eight on `finalize_refunds_poster`; two of them, the amount word and the record slot, are rejected by the elaborator running out of its step budget rather than by a type error).
 
 `forge test` in `tests/` (Foundry 1.8.1, solc 0.8.24): 4 of 4 pass. The deployed gate bytes refuse an unpause by a stranger and by the watcher and accept it from the Safe; the mutant accepts it from a stranger.
 

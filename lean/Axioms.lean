@@ -2,6 +2,7 @@ import Blanc.Lift.BrainChain.Gate.Writes
 import Blanc.Lift.BrainChain.Board.Writes
 import Blanc.Lift.BrainChain.Executor.Marks
 import Blanc.Lift.BrainChain.Board.Transfer
+import Blanc.Lift.BrainChain.Board.Finalize
 
 /-!
 # Axioms behind every headline theorem
@@ -39,3 +40,5 @@ import Blanc.Lift.BrainChain.Board.Transfer
 
 -- TaskBoard payments.
 #print axioms Blanc.Lift.BrainChain.Board.safeTransfer_call
+#print axioms Blanc.Lift.BrainChain.Board.settle_refund
+#print axioms Blanc.Lift.BrainChain.Board.finalize_refunds_poster
