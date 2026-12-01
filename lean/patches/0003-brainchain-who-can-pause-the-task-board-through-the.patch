@@ -1,0 +1,1266 @@
+From 8854646405eeb42176269d693527bc9b111c1b01 Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Tue, 1 Dec 2026 11:41:03 +0000
+Subject: [PATCH 3/3] brainchain: who can pause the task board, through the gate and on the board
+
+---
+ Blanc/Lift/BrainChain/Board/Guards.lean | 406 +++++++++++++++++++
+ Blanc/Lift/BrainChain/Board/Writes.lean | 114 ++++++
+ Blanc/Lift/BrainChain/Gate/Guards.lean  | 513 ++++++++++++++++++++++++
+ Blanc/Lift/BrainChain/Gate/Writes.lean  |  49 +++
+ Blanc/Lift/BrainChain/Walk.lean         | 133 ++++++
+ 5 files changed, 1215 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/Guards.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/Writes.lean
+ create mode 100644 Blanc/Lift/BrainChain/Gate/Guards.lean
+ create mode 100644 Blanc/Lift/BrainChain/Gate/Writes.lean
+ create mode 100644 Blanc/Lift/BrainChain/Walk.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/Guards.lean b/Blanc/Lift/BrainChain/Board/Guards.lean
+new file mode 100644
+index 0000000..a6ac17f
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/Guards.lean
+@@ -0,0 +1,406 @@
++import Blanc.Lift.BrainChain.Board.Jumps
++import Blanc.Lift.BrainChain.Walk
++
++/-!
++# TaskBoard: who can pause the board and who can move its seats
++
++The task board (BrainChain mainnet, `0xf72857aABB25Fe1393b57d2356A090A7000ED13e`) keeps its owner
++in storage slot 4 and, packed into slot 5, its guardian (low 20 bytes) and its `paused` flag.
++
++* `setPaused_requires_guardian_or_owner`: a successful `setPaused(bool)` was called by the
++  guardian or the owner.
++* `setGuardian_requires_owner`: a successful `setGuardian(address)` was called by the owner.
++* `setOwner_requires_owner`: a successful `setOwner(address)` was called by the owner.
++
++Guardian and owner are read from the storage the frame starts with.  The premises are those of the
++gate's theorems: one frame running the certified bytes from pc 0 with an empty stack and memory,
++on a fork Blanc covers, that finishes normally.
++-/
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- The owner in the state `b`: the address in slot 4 of the frame's own storage. -/
++def ownerIn (sevm : Sevm) (b : Devm) : Adr := (b.getStorVal sevm.currentTarget 4).toAdr
++
++/-- The guardian in the state `b`: the low 20 bytes of slot 5 of the frame's own storage. -/
++def guardianIn (sevm : Sevm) (b : Devm) : Adr := (b.getStorVal sevm.currentTarget 5).toAdr
++
++/-- `setPaused(bool)`. -/
++def setPausedSelector : B256 := 0x16c38b3c
++
++/-- `setGuardian(address)`. -/
++def setGuardianSelector : B256 := 0x8a0dac4a
++
++/-- `setOwner(address)`. -/
++def setOwnerSelector : B256 := 0x13af4035
++
++theorem slot_four : Bytes.toB256 [0x04] = 4 := by decide
++theorem slot_five : Bytes.toB256 [0x05] = 5 := by decide
++
++theorem caller_slot {a : Adr} {w : B256}
++    (h : B256.eqCheck a.toB256
++      (((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01]) &&& w) ≠ 0) :
++    a = w.toAdr := by
++  have e := B256.eqCheck_ne_zero_iff.mp h
++  rw [mask_eq] at e
++  exact caller_of_masked e
++
++/-! ## From pc 0 to the entry points -/
++
++theorem root_selected {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F
++      ((SolcSignedQuery.compareLine .gt 0x74 0x62 0x38 0x96 0x01 0x40).foldr SFunc.next
++        (.branch t_0029_c0 t_0140_c0)) F.devm [Sevm.selector F.sevm] freeMem []) := by
++  have first : CursorStateAt code cert F t_0000_c0 F.devm [] Mem.empty [] :=
++    ⟨F, Cursor.start cert, .refl _, rfl, rfl, cursor_start cert_check pc onCode, rfl,
++      ⟨_, St.self stack memory⟩, rfl⟩
++  obtain ⟨guard⟩ := first.lineH cert_check success fork.stateGas
++    (SolcSignedQuery.prologue 0 0x0f) rfl
++    (by intro ni member xi same; subst ni
++        simp only [SolcSignedQuery.prologue, List.mem_cons, List.not_mem_nil, reduceCtorEq,
++          or_self] at member)
++    SolcSignedQuery.prologue_line
++  obtain ⟨_, ⟨entered⟩⟩ := SolcSignedQuery.guardSucc guard cert_check rfl success fork
++  obtain ⟨opened⟩ := entered.destH cert_check success fork.stateGas
++  obtain ⟨sized⟩ := opened.lineH cert_check success fork.stateGas
++    (SolcSignedQuery.sizeLine 0x02 0x49) rfl
++    (by intro ni member xi same; subst ni
++        simp only [SolcSignedQuery.sizeLine, List.mem_cons, List.not_mem_nil, reduceCtorEq,
++          or_self] at member)
++    SolcSignedQuery.size_line
++  obtain ⟨_, ⟨selecting⟩⟩ := SolcSignedQuery.guardZero sized cert_check rfl success fork
++  exact selecting.lineH cert_check success fork.stateGas selectorLine0 rfl
++    (by intro ni member xi same; subst ni
++        simp only [selectorLine0, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_self] at member)
++    selector_line0
++
++theorem root_setPaused {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setPausedSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_03a5_c239 F.devm [setPausedSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_succ o1 cert_check (by decide) success fork
++  obtain ⟨o2⟩ := c1.destH cert_check success fork.stateGas
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_zero o2 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c2 cert_check (by decide) rfl success fork
++
++theorem root_setGuardian {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setGuardianSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_069d_c228 F.devm [setGuardianSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_zero selected cert_check (by decide) success fork
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_succ c0 cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c1.destH cert_check success fork.stateGas
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_succ o1 cert_check (by decide) success fork
++  obtain ⟨o2⟩ := c2.destH cert_check success fork.stateGas
++  obtain ⟨c3⟩ := SolcSignedQuery.selector_eq_zero o2 cert_check (by decide) success fork
++  obtain ⟨c4⟩ := SolcSignedQuery.selector_eq_zero c3 cert_check (by decide) success fork
++  obtain ⟨c5⟩ := SolcSignedQuery.selector_eq_zero c4 cert_check (by decide) success fork
++  obtain ⟨c6⟩ := SolcSignedQuery.selector_eq_zero c5 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c6 cert_check (by decide) rfl success fork
++
++/-- The one comparison in the dispatcher against a three-byte selector, `0x00dd15f5`. -/
++def shortEqLine : List Ninst :=
++  [.reg (.dup 0), .push [0xdd, 0x15, 0xf5] (by decide), .reg .eq, .push [0x02, 0x4d] (by decide)]
++
++theorem short_eq_line {sevm : Sevm} {b d : Devm} {M : Mem} {G : Nat} {sel : B256}
++    {S : List B256} (run : Line.Run sevm (St b (sel :: S) M G) shortEqLine d) :
++    ∃ G', d = St b (Bytes.toB256 [0x02, 0x4d] ::
++      B256.eqCheck (Bytes.toB256 [0xdd, 0x15, 0xf5]) sel :: sel :: S) M G' := by
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_dup rfl step
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_push step
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_eq step
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_push step
++  cases run
++  exact ⟨_, rfl⟩
++
++theorem root_setOwner {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setOwnerSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_0291_c246 F.devm [setOwnerSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_succ o1 cert_check (by decide) success fork
++  obtain ⟨o2⟩ := c1.destH cert_check success fork.stateGas
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_succ o2 cert_check (by decide) success fork
++  obtain ⟨o3⟩ := c2.destH cert_check success fork.stateGas
++  obtain ⟨tested⟩ := o3.lineH cert_check success fork.stateGas shortEqLine rfl
++    (by intro ni member xi same; subst ni
++        simp only [shortEqLine, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_self] at member)
++    short_eq_line
++  rw [show B256.eqCheck (Bytes.toB256 [0xdd, 0x15, 0xf5]) setOwnerSelector = 0 by decide] at tested
++  obtain ⟨c3⟩ := tested.branchZeroH cert_check success fork.stateGas
++  obtain ⟨c4⟩ := SolcSignedQuery.selector_eq_zero c3 cert_check (by decide) success fork
++  obtain ⟨c5⟩ := SolcSignedQuery.selector_eq_zero c4 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c5 cert_check (by decide) rfl success fork
++
++/-! ## Decoders, bodies and entry points -/
++
++section Walks
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {o : Outcome}
++
++include project in
++/-- solc's `bool` validator (entry 158): a returning run drops its word and the return address. -/
++theorem boolCheck_returned {v r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (v :: r :: R) M G) t_3991_c158 (.returned D)) :
++    ∃ G', D = St b R M G' := by
++  unfold t_3991_c158 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead rfl dead).elim
++  rw [show cert.prog[5]? = some t_0880_c5 from rfl] at entry
++  cases entry
++  unfold t_0880_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  exact rpw_ret run
++
++include project in
++/-- solc's `address` validator (entry 146). -/
++theorem addressCheck_returned {v r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (v :: r :: R) M G) t_38ba_c146 (.returned D)) :
++    ∃ G', D = St b R M G' := by
++  unfold t_38ba_c146 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead rfl dead).elim
++  rw [show cert.prog[5]? = some t_0880_c5 from rfl] at entry
++  cases entry
++  unfold t_0880_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  exact rpw_ret run
++
++include project in
++/-- The one-word `bool` decoder (entry 89, validator at entry 158). -/
++theorem bool_returned {h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: e :: r :: R) M G) t_399e_c89 (.returned D)) :
++    ∃ G', D = St b (Sevm.dataWord sevm h :: R) M G' := by
++  unfold t_399e_c89 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_39ae_c89 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D1, callee, run⟩ :=
++    rpw_callOver (S' := [158, 5]) (g := t_3991_c158) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := boolCheck_returned project callee
++  unfold t_35c5_c57 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  exact rpw_ret run
++
++include project in
++/-- The one-word `address` decoder (entry 67, validator at entry 146). -/
++theorem address_returned {h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: e :: r :: R) M G) t_38ce_c67 (.returned D)) :
++    ∃ G', D = St b (Sevm.dataWord sevm h :: R) M G' := by
++  unfold t_38ce_c67 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_38de_c67 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D1, callee, run⟩ :=
++    rpw_callOver (S' := [146, 5]) (g := t_38ba_c146) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := addressCheck_returned project callee
++  unfold t_35c5_c57 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  exact rpw_ret run
++
++include project in
++/-- `setPaused`'s body (entry 90) goes on past `NotGuardian` only for the guardian or the owner. -/
++theorem setPaused_body {S : List B256} (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b S M G) t_0c37_c90 o) :
++    sevm.caller = guardianIn sevm b ∨ sevm.caller = ownerIn sevm b := by
++  unfold t_0c37_c90 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨isGuardian, _, _, _, _⟩
++  · unfold t_0c4d_c90 at run
++    inv_next; inv_next
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++    inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++    unfold t_0c5d_c8 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    inv_next; inv_next
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨allowed, _, _⟩
++    · exact (rpw_dead rfl dead).elim
++    refine .inr ?_
++    have matched := B256.eqCheck_eq_zero_iff.mp (B256.eqCheck_ne_zero_iff.mp allowed)
++    rw [getStorVal_afterSload, slot_four] at matched
++    exact caller_slot matched
++  · refine .inl ?_
++    rw [slot_five] at isGuardian
++    exact caller_slot isGuardian
++
++include project in
++/-- The owner check of `setGuardian` (entry 81) and `setOwner` (entry 98). -/
++theorem owner_body {S : List B256} (fork : CoveredFork sevm.benvStat.fork)
++    {t : SFunc} (shape : t = t_1b92_c81 ∨ t = t_0b9c_c98)
++    (run : SFunc.RunP P cert.prog sevm (St b S M G) t o) :
++    sevm.caller = ownerIn sevm b := by
++  rcases shape with rfl | rfl
++  · unfold t_1b92_c81 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    inv_next
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++    inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨isOwner, _, _⟩
++    · exact (rpw_dead rfl dead).elim
++    rw [slot_four] at isOwner
++    exact caller_slot isOwner
++  · unfold t_0b9c_c98 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    inv_next
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++    inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨isOwner, _, _⟩
++    · exact (rpw_dead rfl dead).elim
++    rw [slot_four] at isOwner
++    exact caller_slot isOwner
++
++include project in
++theorem setPaused_entry (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b [setPausedSelector] M G) t_03a5_c239 o) :
++    sevm.caller = guardianIn sevm b ∨ sevm.caller = ownerIn sevm b := by
++  unfold t_03a5_c239 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [89, 158, 5]) (g := t_399e_c89) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := bool_returned project callee
++  unfold t_03b3_c239 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_0c37_c90) rfl run
++  · exact setPaused_body project fork body
++  · exact setPaused_body project fork body
++
++include project in
++theorem setGuardian_entry (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b [setGuardianSelector] M G) t_069d_c228 o) :
++    sevm.caller = ownerIn sevm b := by
++  unfold t_069d_c228 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [67, 146, 5]) (g := t_38ce_c67) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := address_returned project callee
++  unfold t_06ab_c228 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_1b92_c81) rfl run
++  · exact owner_body project fork (.inl rfl) body
++  · exact owner_body project fork (.inl rfl) body
++
++include project in
++theorem setOwner_entry (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b [setOwnerSelector] M G) t_0291_c246 o) :
++    sevm.caller = ownerIn sevm b := by
++  unfold t_0291_c246 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [67, 146, 5]) (g := t_38ce_c67) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := address_returned project callee
++  unfold t_029f_c246 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_0b9c_c98) rfl run
++  · exact owner_body project fork (.inr rfl) body
++  · exact owner_body project fork (.inr rfl) body
++
++end Walks
++
++/-! ## The theorems -/
++
++/-- **Pausing the board.**  If a run of the board's deployed bytes with selector `setPaused(bool)`
++succeeds, the caller is the guardian or the owner in the frame's starting storage. -/
++theorem setPaused_requires_guardian_or_owner {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setPausedSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = guardianIn F.sevm F.devm ∨ F.sevm.caller = ownerIn F.sevm F.devm := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_setPaused pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  exact setPaused_entry (fun h => StepIn.toRun h) fork run
++
++/-- **Replacing the guardian.**  If a run of the board's deployed bytes with selector
++`setGuardian(address)` succeeds, the caller is the owner in the frame's starting storage. -/
++theorem setGuardian_requires_owner {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setGuardianSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = ownerIn F.sevm F.devm := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_setGuardian pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  exact setGuardian_entry (fun h => StepIn.toRun h) fork run
++
++/-- **Replacing the owner.**  If a run of the board's deployed bytes with selector
++`setOwner(address)` succeeds, the caller is the owner in the frame's starting storage. -/
++theorem setOwner_requires_owner {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setOwnerSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = ownerIn F.sevm F.devm := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_setOwner pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  exact setOwner_entry (fun h => StepIn.toRun h) fork run
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/Writes.lean b/Blanc/Lift/BrainChain/Board/Writes.lean
+new file mode 100644
+index 0000000..c6c635d
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/Writes.lean
+@@ -0,0 +1,114 @@
++import Blanc.Lift.BrainChain.Board.Guards
++import Blanc.Lift.BrainChain.BoardWs.Check
++import Blanc.Lift.WriteSiteReachHistory
++
++/-!
++# TaskBoard: which calls write the word that holds the `paused` flag
++
++Slot 5 of the board packs the guardian (low 20 bytes) and the `paused` flag (byte 20).
++`pausedWord_writes`: every `SSTORE` to slot 5 that a frame running the board's bytes executes is in
++a call to `setPaused(bool)` or `setGuardian(address)`, unless the slot was computed with
++Keccak-256 from the call's own calldata (a mapping entry or a field of one) and came out as 5, or
++the call is `post(uint128,uint64,bytes32,string)`, which writes the new task's record at slots
++derived from the task counter in storage, which the write-site certificate does not resolve.
++
++The proof reads the kernel-checked write-site certificate (`BoardWs`): it lists 40 root sites, each
++with the selector it is reached under, and `all_sites_classified` decides by kernel evaluation that
++each one names a constant slot other than 5, is reached only under one of the three selectors, or
++names a Keccak-addressed slot.
++-/
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite
++
++/-- `post(uint128,uint64,bytes32,string)`. -/
++def postSelector : B256 := 0xff6a51ce
++
++theorem board_wsCert : wsCert cert BoardWs.implWsAnn = true :=
++  wsCert_of_wsFrom (by decide +kernel) BoardWs.ws_rest_0
++
++/-- A known constant slot other than 5. -/
++def constOther : Term → Bool
++  | .const c => decide (c ≠ 5)
++  | _ => false
++
++/-- A known slot computed with Keccak-256: `keccak256(key ‖ base)`, possibly plus a constant. -/
++def hashShaped (t : Term) : Bool :=
++  t.known && match t with
++    | .kecc _ _ => true
++    | .op2 .add (.kecc _ _) (.const _) => true
++    | _ => false
++
++/-- The selector guard the site is reached under is `setPaused`, `setGuardian` or `post`. -/
++def pausedSelectorGuard : List (Term × B256) → Bool
++  | (t, v) :: _ => decide (t = .op2 .shr (.const 0xe0) (.cd (.const 0x0))) &&
++      decide (v = setPausedSelector ∨ v = setGuardianSelector ∨ v = postSelector)
++  | [] => false
++
++def classified (s : Site) : Bool :=
++  constOther s.slot || pausedSelectorGuard s.guards || hashShaped s.slot
++
++theorem all_sites_classified : (wsRoot BoardWs.implWsAnn).all classified = true := by
++  decide +kernel
++
++theorem constOther_ne {t : Term} {ε : Env} {w : B256} (h : constOther t = true)
++    (den : t.Den ε w) : w ≠ 5 := by
++  cases t with
++  | const c =>
++    have e : w = c := den rfl
++    subst e
++    simpa only [constOther, decide_eq_true_eq] using h
++  | _ => simp only [constOther, Bool.false_eq_true] at h
++
++theorem selector_of_guard {gs : List (Term × B256)} {sevm : Sevm}
++    (h : pausedSelectorGuard gs = true)
++    (holds : ∀ g ∈ gs, g.1.Den (Env.root sevm) g.2) :
++    Sevm.selector sevm = setPausedSelector ∨ Sevm.selector sevm = setGuardianSelector ∨
++      Sevm.selector sevm = postSelector := by
++  cases gs with
++  | nil => simp only [pausedSelectorGuard, Bool.false_eq_true] at h
++  | cons g rest =>
++    obtain ⟨t, v⟩ := g
++    simp only [pausedSelectorGuard, Bool.and_eq_true, decide_eq_true_eq] at h
++    obtain ⟨rfl, which⟩ := h
++    have e := holds _ List.mem_cons_self rfl
++    rw [BrainChain.selector_term_eval] at e
++    rw [← e]
++    exact which
++
++/-- The Keccak-addressed slots a board frame computes from its calldata: the slot term of a root
++write site of hash shape, evaluated on the frame's caller, address and calldata. -/
++def HashSlot (sevm : Sevm) (w : B256) : Prop :=
++  ∃ site ∈ wsRoot BoardWs.implWsAnn, hashShaped site.slot = true ∧
++    w = site.slot.eval (Env.root sevm)
++
++/-- **Who writes the paused word.**  Every `SSTORE` to slot 5 executed by a frame that runs the
++board's deployed bytes from pc 0 is in a call to `setPaused(bool)` or `setGuardian(address)`, or
++in a call to `post`, or writes a Keccak-addressed slot computed from the call's own calldata that
++came out as 5. -/
++theorem pausedWord_writes {root node : Exec.Deriv} (pc : root.pc = 0)
++    (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
++    (chain : Exec.Deriv.ParentPrefix root node)
++    {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write)
++    (slot : write.key = 5) :
++    Sevm.selector root.sevm = setPausedSelector ∨ Sevm.selector root.sevm = setGuardianSelector ∨
++      Sevm.selector root.sevm = postSelector ∨ HashSlot root.sevm 5 := by
++  obtain ⟨site, member, den, guards, -⟩ :=
++    successfulSstore_site cert_check board_wsCert pc onCode fork.rules_stateGas_none chain found
++  have cls := List.all_eq_true.mp all_sites_classified site member
++  simp only [classified, Bool.or_eq_true] at cls
++  rcases cls with (other | guarded) | hashed
++  · exact absurd slot (constOther_ne other den)
++  · rcases selector_of_guard guarded guards with h | h | h
++    · exact .inl h
++    · exact .inr (.inl h)
++    · exact .inr (.inr (.inl h))
++  · refine .inr (.inr (.inr ⟨site, member, hashed, ?_⟩))
++    have known : site.slot.known = true := by
++      simp only [hashShaped, Bool.and_eq_true] at hashed
++      exact hashed.1
++    rw [← slot]
++    exact den known
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Gate/Guards.lean b/Blanc/Lift/BrainChain/Gate/Guards.lean
+new file mode 100644
+index 0000000..8d96245
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Gate/Guards.lean
+@@ -0,0 +1,513 @@
++import Blanc.Lift.BrainChain.Gate.Jumps
++import Blanc.Lift.BrainChain.Walk
++
++/-!
++# GuardianGate: who can pause, unpause, veto and replace the watcher
++
++The gate (BrainChain mainnet, `0x3e5e23a5fF6548958ab3dDf42c51A59713cE550C`) sits in the guardian
++seat of the decision executor and the task board.  Its bytes fix the owners' Safe as the immutable
++`safe`; storage slot 0 holds the watcher.
++
++* `setPaused_requires_safe_or_watcher`: a successful `setPaused(bool,string)` was called by the
++  Safe, or by the watcher with a nonzero `paused` word.
++* `unpause_requires_safe`: a successful `setPaused(false, …)` was called by the Safe.
++* `veto_requires_safe_or_watcher`: a successful `veto(uint256,string)` was called by the Safe or
++  the watcher.
++* `setWatcher_requires_safe`: a successful `setWatcher(address)` was called by the Safe.
++
++"The watcher" is the address in slot 0 of the storage the frame starts with.  Each theorem is
++about one frame running the certified bytes from pc 0 with an empty stack and memory, on a fork
++Blanc covers, that finishes normally.  Nothing is assumed about the caller, the call value, the
++calldata past the selector, the storage or the rest of the world.
++
++The walk: the cursor follows the checked certificate from entry 0 through solc's dispatcher to the
++entry point, the source run is then inverted through the ABI decoder (entries 10, 6 or 8, with the
++shared string decoder at entries 5 and 14) into the function body (entries 11, 7 or 9), up to the
++branch that either reverts with `NotAllowed()`/`NotSafe()` or goes on.
++-/
++
++namespace Blanc.Lift.BrainChain.Gate
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- The owners' Safe, the gate's immutable `safe`. -/
++def safe : Adr := 0xdfefbdbf680568e8dc44abbbd657c0701964cc8c
++
++/-- The watcher in the state `b`: the address in slot 0 of the frame's own storage. -/
++def watcherIn (sevm : Sevm) (b : Devm) : Adr := (b.getStorVal sevm.currentTarget 0).toAdr
++
++/-- `setPaused(bool,string)`. -/
++def setPausedSelector : B256 := 0x5b95e0a6
++
++/-- `veto(uint256,string)`. -/
++def vetoSelector : B256 := 0xb9180682
++
++/-- `setWatcher(address)`. -/
++def setWatcherSelector : B256 := 0x24f48bc5
++
++theorem safe_word :
++    (Bytes.toB256 [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xdf,
++      0xef, 0xbd, 0xbf, 0x68, 0x05, 0x68, 0xe8, 0xdc, 0x44, 0xab, 0xbb, 0xd6, 0x57, 0xc0, 0x70,
++      0x19, 0x64, 0xcc, 0x8c] &&&
++      ((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01])) =
++      safe.toB256 := by decide
++
++theorem slot_zero : Bytes.toB256 [] = 0 := by decide
++
++/-- The Safe check solc compiles `msg.sender == safe` to. -/
++theorem caller_safe {a : Adr}
++    (h : B256.eqCheck (Bytes.toB256 [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++      0x00, 0x00, 0xdf, 0xef, 0xbd, 0xbf, 0x68, 0x05, 0x68, 0xe8, 0xdc, 0x44, 0xab, 0xbb, 0xd6,
++      0x57, 0xc0, 0x70, 0x19, 0x64, 0xcc, 0x8c] &&&
++      ((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01]))
++      a.toB256 ≠ 0) : a = safe := by
++  have e := B256.eqCheck_ne_zero_iff.mp h
++  rw [safe_word] at e
++  exact (Adr.toB256_inj e).symm
++
++/-- The watcher check solc compiles `msg.sender == watcher` to, over the loaded slot word. -/
++theorem caller_watcher {a : Adr} {w : B256}
++    (h : B256.eqCheck a.toB256
++      (((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01]) &&& w) ≠ 0) :
++    a = w.toAdr := by
++  have e := B256.eqCheck_ne_zero_iff.mp h
++  rw [mask_eq] at e
++  exact caller_of_masked e
++
++/-! ## From pc 0 to the entry points -/
++
++theorem root_selected {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F
++      ((SolcSignedQuery.compareLine .gt 0x7c 0xd3 0x22 0x9a 0x00 0x58).foldr SFunc.next
++        (.branch t_0029_c0 t_0058_c0)) F.devm [Sevm.selector F.sevm] freeMem []) := by
++  have first : CursorStateAt code cert F t_0000_c0 F.devm [] Mem.empty [] :=
++    ⟨F, Cursor.start cert, .refl _, rfl, rfl, cursor_start cert_check pc onCode, rfl,
++      ⟨_, St.self stack memory⟩, rfl⟩
++  obtain ⟨guard⟩ := first.lineH cert_check success fork.stateGas
++    (SolcSignedQuery.prologue 0 0x0f) rfl
++    (by intro ni member xi same; subst ni
++        simp only [SolcSignedQuery.prologue, List.mem_cons, List.not_mem_nil, reduceCtorEq,
++          or_self] at member)
++    SolcSignedQuery.prologue_line
++  obtain ⟨_, ⟨entered⟩⟩ := SolcSignedQuery.guardSucc guard cert_check rfl success fork
++  obtain ⟨opened⟩ := entered.destH cert_check success fork.stateGas
++  obtain ⟨sized⟩ := opened.lineH cert_check success fork.stateGas
++    (SolcSignedQuery.sizeLine 0x00 0x7a) rfl
++    (by intro ni member xi same; subst ni
++        simp only [SolcSignedQuery.sizeLine, List.mem_cons, List.not_mem_nil, reduceCtorEq,
++          or_self] at member)
++    SolcSignedQuery.size_line
++  obtain ⟨_, ⟨selecting⟩⟩ := SolcSignedQuery.guardZero sized cert_check rfl success fork
++  exact selecting.lineH cert_check success fork.stateGas selectorLine0 rfl
++    (by intro ni member xi same; subst ni
++        simp only [selectorLine0, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_self] at member)
++    selector_line0
++
++theorem root_setPaused {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setPausedSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_00d6_c22 F.devm [setPausedSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_eq_zero o1 cert_check (by decide) success fork
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_eq_zero c1 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c2 cert_check (by decide) rfl success fork
++
++theorem root_setWatcher {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setWatcherSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_00c1_c21 F.devm [setWatcherSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_eq_zero o1 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c1 cert_check (by decide) rfl success fork
++
++theorem root_veto {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = vetoSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_0110_c17 F.devm [vetoSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_zero selected cert_check (by decide) success fork
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_eq_zero c0 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c1 cert_check (by decide) rfl success fork
++
++/-! ## The ABI decoders -/
++
++section Decoders
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat}
++
++include project in
++/-- The `string calldata` decoder (entry 14) returns two words and keeps the world. -/
++theorem string_returned {a e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (a :: e :: r :: R) M G) t_0462_c14 (.returned D)) :
++    ∃ z0 z1 G', D = St b (z0 :: z1 :: R) M G' := by
++  unfold t_0462_c14 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_0472_c14 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_0489_c14 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_04a0_c14 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl⟩
++
++include project in
++/-- The tail shared by both `(word, string calldata)` decoders (entry 5): it decodes the string
++and returns `(length, offset, word)`, keeping the world. -/
++theorem pair_returned {o x y v h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (o :: x :: y :: v :: h :: e :: r :: R) M G) t_04e3_c5
++      (.returned D)) :
++    ∃ z0 z1 G', D = St b (z0 :: z1 :: v :: R) M G' := by
++  unfold t_04e3_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D1, callee, run⟩ :=
++    rpw_callOver (S' := [14]) (g := t_0462_c14) (by decide +kernel) rfl (by decide) run
++  obtain ⟨z0, z1, _, rfl⟩ := string_returned project callee
++  unfold t_04ef_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl⟩
++
++include project in
++/-- The `(bool, string calldata)` decoder of `setPaused` (entry 10): the third word it returns is
++the calldata word at the head, the `paused` argument. -/
++theorem boolString_returned {h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: e :: r :: R) M G) t_04a7_c10 (.returned D)) :
++    ∃ z0 z1 G', D = St b (z0 :: z1 :: Sevm.dataWord sevm h :: R) M G' := by
++  unfold t_04a7_c10 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_04b9_c10 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_04c8_c10 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead rfl dead).elim
++  rw [show cert.prog[5]? = some t_04e3_c5 from rfl] at entry
++  cases entry
++  exact pair_returned project run
++
++include project in
++/-- The `(uint256, string calldata)` decoder of `veto` (entry 6). -/
++theorem uintString_returned {h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: e :: r :: R) M G) t_04fc_c6 (.returned D)) :
++    ∃ z0 z1 G', D = St b (z0 :: z1 :: Sevm.dataWord sevm h :: R) M G' := by
++  unfold t_04fc_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_050e_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead rfl dead).elim
++  rw [show cert.prog[5]? = some t_04e3_c5 from rfl] at entry
++  cases entry
++  exact pair_returned project run
++
++include project in
++/-- The `address` decoder of `setWatcher` (entry 8). -/
++theorem address_returned {h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: e :: r :: R) M G) t_0435_c8 (.returned D)) :
++    ∃ G', D = St b (Sevm.dataWord sevm h :: R) M G' := by
++  unfold t_0435_c8 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_0445_c8 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_045b_c8 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++end Decoders
++
++/-! ## The bodies -/
++
++section Bodies
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {o : Outcome}
++
++include project in
++/-- `setPaused`'s body (entry 11) goes on past its check only for the Safe, or for the watcher
++with a nonzero `paused` word `v`. -/
++theorem setPaused_body {z0 z1 v : B256} {S : List B256}
++    (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b (z0 :: z1 :: v :: S) M G) t_01ec_c11 o) :
++    sevm.caller = safe ∨ (v ≠ 0 ∧ sevm.caller = watcherIn sevm b) := by
++  unfold t_01ec_c11 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨isSafe, _, _, _, _⟩
++  · unfold t_0220_c11 at run
++    inv_next; inv_next; inv_next; inv_next; inv_next
++    rcases rpw_branchTo run with ⟨vSet, _, run⟩ | ⟨vClear, g, _, entry, run⟩
++    · unfold t_0228_c11 at run
++      inv_next; inv_next
++      obtain ⟨_, step, run⟩ := rpw_next run
++      obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++      inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++      unfold t_0236_c2 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      inv_next
++      unfold t_0238_c3 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      inv_next; inv_next
++      rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨allowed, _, _⟩
++      · exact (rpw_dead rfl dead).elim
++      refine .inr ⟨B256.eqCheck_eq_zero_iff.mp vSet, ?_⟩
++      have inner : B256.eqCheck (B256.eqCheck (B256.eqCheck sevm.caller.toB256
++          (((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01]) &&&
++            b.getStorVal sevm.currentTarget (Bytes.toB256 []))) 0) 0 ≠ 0 := allowed
++      have matched := B256.eqCheck_eq_zero_iff.mp (B256.eqCheck_ne_zero_iff.mp inner)
++      rw [watcherIn, ← slot_zero]
++      exact caller_watcher matched
++    · rw [show cert.prog[2]? = some t_0236_c2 from rfl] at entry
++      cases entry
++      have zero := B256.eqCheck_ne_zero_iff.mp vClear
++      subst zero
++      unfold t_0236_c2 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      inv_next
++      unfold t_0238_c3 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      inv_next; inv_next
++      rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨allowed, _, _⟩
++      · exact (rpw_dead rfl dead).elim
++      exact absurd allowed (by decide)
++  · exact .inl (caller_safe isSafe)
++
++include project in
++/-- `veto`'s body (entry 7) goes on past its check only for the Safe or the watcher. -/
++theorem veto_body {S : List B256}
++    (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b S M G) t_0316_c7 o) :
++    sevm.caller = safe ∨ sevm.caller = watcherIn sevm b := by
++  unfold t_0316_c7 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨isSafe, _, _, _, _⟩
++  · unfold t_034a_c7 at run
++    inv_next; inv_next
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++    inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++    unfold t_0359_c4 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    inv_next; inv_next
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨allowed, _, _⟩
++    · exact (rpw_dead rfl dead).elim
++    refine .inr ?_
++    have inner : B256.eqCheck (B256.eqCheck (B256.eqCheck sevm.caller.toB256
++        (((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01]) &&&
++          b.getStorVal sevm.currentTarget (Bytes.toB256 []))) 0) 0 ≠ 0 := allowed
++    have matched := B256.eqCheck_eq_zero_iff.mp (B256.eqCheck_ne_zero_iff.mp inner)
++    rw [watcherIn, ← slot_zero]
++    exact caller_watcher matched
++  · exact .inl (caller_safe isSafe)
++
++include project in
++/-- `setWatcher`'s body (entry 9) goes on past its check only for the Safe. -/
++theorem setWatcher_body {S : List B256}
++    (run : SFunc.RunP P cert.prog sevm (St b S M G) t_015c_c9 o) :
++    sevm.caller = safe := by
++  unfold t_015c_c9 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨isSafe, _, _⟩
++  · exact (rpw_dead rfl dead).elim
++  exact caller_safe isSafe
++
++end Bodies
++
++/-! ## The entry points -/
++
++section Entries
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {o : Outcome}
++
++include project in
++theorem setPaused_entry (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b [setPausedSelector] M G) t_00d6_c22 o) :
++    sevm.caller = safe ∨
++      (Sevm.dataWord sevm (Bytes.toB256 [0x04]) ≠ 0 ∧ sevm.caller = watcherIn sevm b) := by
++  unfold t_00d6_c22 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [10, 5, 14]) (g := t_04a7_c10) (by decide +kernel) rfl (by decide) run
++  obtain ⟨z0, z1, _, rfl⟩ := boolString_returned project callee
++  unfold t_00e4_c22 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_01ec_c11) rfl run
++  · exact setPaused_body project fork body
++  · exact setPaused_body project fork body
++
++include project in
++theorem veto_entry (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b [vetoSelector] M G) t_0110_c17 o) :
++    sevm.caller = safe ∨ sevm.caller = watcherIn sevm b := by
++  unfold t_0110_c17 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [6, 5, 14]) (g := t_04fc_c6) (by decide +kernel) rfl (by decide) run
++  obtain ⟨z0, z1, _, rfl⟩ := uintString_returned project callee
++  unfold t_011e_c17 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_0316_c7) rfl run
++  · exact veto_body project fork body
++  · exact veto_body project fork body
++
++include project in
++theorem setWatcher_entry
++    (run : SFunc.RunP P cert.prog sevm (St b [setWatcherSelector] M G) t_00c1_c21 o) :
++    sevm.caller = safe := by
++  unfold t_00c1_c21 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [8]) (g := t_0435_c8) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := address_returned project callee
++  unfold t_00cf_c21 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_015c_c9) rfl run
++  · exact setWatcher_body project body
++  · exact setWatcher_body project body
++
++end Entries
++
++/-! ## The theorems -/
++
++theorem argWord_zero (sevm : Sevm) :
++    Sevm.argWord sevm 0 = Sevm.dataWord sevm (Bytes.toB256 [0x04]) := by
++  unfold Sevm.argWord
++  congr 1
++
++/-- **Pausing through the gate.**  If a run of the gate's deployed bytes with selector
++`setPaused(bool,string)` succeeds, the caller is the Safe, or the `paused` argument is nonzero and
++the caller is the watcher in the frame's starting storage. -/
++theorem setPaused_requires_safe_or_watcher {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setPausedSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = safe ∨
++      (Sevm.argWord F.sevm 0 ≠ 0 ∧ F.sevm.caller = watcherIn F.sevm F.devm) := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_setPaused pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  rw [argWord_zero]
++  exact setPaused_entry (fun h => StepIn.toRun h) fork run
++
++/-- **Only the Safe unpauses.**  If a run of the gate's deployed bytes with selector
++`setPaused(bool,string)` and a zero `paused` argument succeeds, the caller is the Safe. -/
++theorem unpause_requires_safe {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setPausedSelector)
++    (unpause : Sevm.argWord F.sevm 0 = 0)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = safe := by
++  rcases setPaused_requires_safe_or_watcher pc onCode stack memory selector success fork with
++    bySafe | ⟨set, _⟩
++  · exact bySafe
++  · exact absurd unpause set
++
++/-- **Vetoing through the gate.**  If a run of the gate's deployed bytes with selector
++`veto(uint256,string)` succeeds, the caller is the Safe or the watcher in the frame's starting
++storage. -/
++theorem veto_requires_safe_or_watcher {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = vetoSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = safe ∨ F.sevm.caller = watcherIn F.sevm F.devm := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_veto pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  exact veto_entry (fun h => StepIn.toRun h) fork run
++
++/-- **Only the Safe replaces the watcher.**  If a run of the gate's deployed bytes with selector
++`setWatcher(address)` succeeds, the caller is the Safe. -/
++theorem setWatcher_requires_safe {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setWatcherSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = safe := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_setWatcher pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  exact setWatcher_entry (fun h => StepIn.toRun h) run
++
++end Blanc.Lift.BrainChain.Gate
+diff --git a/Blanc/Lift/BrainChain/Gate/Writes.lean b/Blanc/Lift/BrainChain/Gate/Writes.lean
+new file mode 100644
+index 0000000..c98b6f3
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Gate/Writes.lean
+@@ -0,0 +1,49 @@
++import Blanc.Lift.BrainChain.Gate.Guards
++import Blanc.Lift.BrainChain.GateWs.Check
++import Blanc.Lift.WriteSiteReachHistory
++
++/-!
++# GuardianGate: its one storage write
++
++`storage_writes`: every `SSTORE` a frame running the gate's bytes executes, in any call to any
++entry point, writes slot 0 (the watcher), and only in a call to `setWatcher(address)` whose caller
++is the Safe.  It reads the kernel-checked write-site certificate (`GateWs`), whose single root
++site carries both guards: the dispatcher's selector comparison and the body's `msg.sender == safe`.
++
++The write may belong to a frame that later reverts; nothing here needs it to succeed.  Writes by
++other frames, including one that re-enters the gate, are covered by applying the theorem to that
++frame.
++-/
++
++namespace Blanc.Lift.BrainChain.Gate
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite
++
++theorem gate_wsCert : wsCert cert GateWs.implWsAnn = true :=
++  wsCert_of_wsFrom (by decide +kernel) GateWs.ws_rest_0
++
++theorem root_sites : wsRoot GateWs.implWsAnn =
++    [⟨.const 0, [(.op2 .shr (.const 0xe0) (.cd (.const 0x0)), 0x24f48bc5),
++      (.caller, 0xdfefbdbf680568e8dc44abbbd657c0701964cc8c)], false⟩] := by
++  decide +kernel
++
++/-- **The gate writes only the watcher, only for the Safe.**  Every `SSTORE` executed by a frame
++that runs the gate's deployed bytes from pc 0 writes slot 0, in a call whose selector is
++`setWatcher(address)` and whose caller is the Safe. -/
++theorem storage_writes {root node : Exec.Deriv} (pc : root.pc = 0)
++    (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
++    (chain : Exec.Deriv.ParentPrefix root node)
++    {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write) :
++    write.key = 0 ∧ Sevm.selector root.sevm = setWatcherSelector ∧ root.sevm.caller = safe := by
++  obtain ⟨site, member, den, guards, -⟩ :=
++    successfulSstore_site cert_check gate_wsCert pc onCode fork.rules_stateGas_none chain found
++  rw [root_sites, List.mem_singleton] at member
++  subst member
++  have selected := guards _ List.mem_cons_self rfl
++  have byCaller := guards _ (List.mem_cons_of_mem _ List.mem_cons_self) rfl
++  rw [selector_term_eval] at selected
++  refine ⟨den rfl, selected.symm, ?_⟩
++  apply Adr.toB256_inj
++  exact byCaller.symm.trans (by decide)
++
++end Blanc.Lift.BrainChain.Gate
+diff --git a/Blanc/Lift/BrainChain/Walk.lean b/Blanc/Lift/BrainChain/Walk.lean
+new file mode 100644
+index 0000000..e77770c
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Walk.lean
+@@ -0,0 +1,133 @@
++import Blanc.Lift.SolcSignedQuery
++import Blanc.Lift.CursorSourceRun
++import Blanc.Lift.InvWalkOps
++import Blanc.Lift.WalkSteps
++import Blanc.Lift.WriteSiteTerm
++
++/-!
++# Walking a certified source run backwards
++
++Helpers shared by the BrainChain contract proofs: inverting a straight line of a certificate tree
++inside a successful run, and discarding subtrees that cannot finish without reverting.  `inv_next`
++inverts one pure instruction of the run named `run` (projected to `Ninst.Run` by `project`), so a
++walk over solc's dispatcher, decoders and guards reads as one line per node.
++
++Nothing here mentions a contract.
++-/
++
++namespace Blanc.Lift.BrainChain
++
++open Jaune Blanc Blanc.Lift
++
++section Lines
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop} {fs : List SFunc} {sevm : Sevm}
++
++theorem rpw_dead {f : SFunc} (dead : f.noOk = true) {pre : Devm} {o : Outcome}
++    (run : SFunc.RunP P fs sevm pre f o) : False :=
++  (SFunc.runP_iff_runCutP_nil.mp run).false_of_noOk dead
++
++end Lines
++
++/-- Trees whose every path either fails or jumps into an entry that cannot succeed. -/
++def jumpsDead (fs : List SFunc) : SFunc → Bool
++  | .next _ f => jumpsDead fs f
++  | .dest f => jumpsDead fs f
++  | .jump k => (fs[k]?.map SFunc.noOk).getD true
++  | f => f.noOk
++
++theorem rpw_jumpsDead {P : Sevm → Devm → Ninst → Devm → Prop} {fs : List SFunc} {sevm : Sevm}
++    {f : SFunc} {pre : Devm} {o : Outcome}
++    (run : SFunc.RunP P fs sevm pre f o) (h : jumpsDead fs f = true) : False := by
++  induction run with
++  | next _ _ ih => exact ih h
++  | dest _ _ ih => exact ih h
++  | jump d entry pop rest _ =>
++    simp only [jumpsDead, entry, Option.map_some, Option.getD_some] at h
++    exact rpw_dead h rest
++  | zero d pop rest _ => exact rpw_dead h (.zero d pop rest)
++  | succ d w nz pop rest _ => exact rpw_dead h (.succ d w nz pop rest)
++  | toZero d pop rest _ => exact rpw_dead h (.toZero d pop rest)
++  | toSucc d w nz entry pop rest _ => exact rpw_dead h (.toSucc d w nz entry pop rest)
++  | last hl => exact rpw_dead (P := P) (fs := fs) h (.last hl)
++  | ret _ _ => simp only [jumpsDead, SFunc.noOk, Bool.false_eq_true] at h
++  | callHalt d entry pop callee _ => exact rpw_dead h (.callHalt d entry pop callee)
++  | callRet d entry pop callee rest _ _ => exact rpw_dead h (.callRet d entry pop callee rest)
++  | pcAt _ _ _ _ => simp only [jumpsDead, SFunc.noOk, Bool.false_eq_true] at h
++
++/-- `SLT`, inverted with its value. -/
++theorem ri_slt_val {sevm : Sevm} {b : Devm} {S : List B256} {M : Mem} {G : Nat} {x y : B256}
++    {d : Devm} (h : Ninst.Run sevm (St b (x :: y :: S) M G) (.reg .slt) d) :
++    ∃ G', d = St b (B256.sltCheck x y :: S) M G' := by
++  rcases of_run_reg h with ⟨pc, run⟩
++  simp only [Rinst.run, Rinst.runCore] at run
++  exact St.of_diff (v := B256.sltCheck) (Devm.diffBurn_of_applyBinary run)
++
++/-- The address mask solc builds as `(1 << 160) - 1`. -/
++theorem mask_eq :
++    (Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01] =
++      ~~~ addressMask := by decide
++
++/-- A caller word equal to a masked word is that word's address. -/
++theorem caller_of_masked {a : Adr} {w : B256}
++    (h : a.toB256 = ~~~ addressMask &&& w) : a = w.toAdr := by
++  rw [B256.and_comm, and_mask_word] at h
++  exact Adr.toB256_inj h
++
++/-- The selector prefix, with solc 0.8's `PUSH0` for the calldata offset. -/
++def selectorLine0 : List Ninst :=
++  [.push [] (by decide), .reg .calldataload, .push [0xe0] (by decide), .reg .shr]
++
++theorem selector_line0 {sevm : Sevm} {b d : Devm} {S : List B256} {M : Mem} {G : Nat}
++    (run : Line.Run sevm (St b S M G) selectorLine0 d) :
++    ∃ G', d = St b (Sevm.selector sevm :: S) M G' := by
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_push step
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_calldataload step
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_push step
++  obtain ⟨_, step, run⟩ := Line.of_run_cons run
++  obtain ⟨_, rfl⟩ := ri_shr step
++  cases run
++  exact ⟨_, rfl⟩
++
++/-- Memory after the Solidity prologue: the free-memory pointer `0x80` at `0x40`. -/
++abbrev freeMem : Mem := Mem.empty.write 64 (128 : B256).toBytes
++
++/-- The dispatcher's selector term, as the write-site checker records it. -/
++theorem selector_term_eval (sevm : Sevm) :
++    (WriteSite.Term.op2 .shr (.const 0xe0) (.cd (.const 0x0))).eval (WriteSite.Env.root sevm) =
++      Sevm.selector sevm := by
++  show Sevm.dataWord sevm 0 >>> (0xe0 : B256).toNat = Sevm.dataWord sevm 0 >>> 224
++  rw [show (0xe0 : B256).toNat = 224 by decide]
++
++end Blanc.Lift.BrainChain
++
++set_option hygiene false in
++/-- Inverts the next pure instruction of the source run `run`, projected by `project`. -/
++macro "inv_next" : tactic => `(tactic| (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rpw_next run
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_push (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_dup rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_swap rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_pop (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_add (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sub (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_and (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_or (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_eq (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_lt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_gt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.BrainChain.ri_slt_val (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_iszero (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_not (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shr (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_calldataload (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_calldatasize (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_caller (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_callvalue (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_mload (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_mstore (project step)))
+-- 
+2.43.0
+

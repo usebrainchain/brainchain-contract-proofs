@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Statement mutants: each copy of a proof module changes one thing a theorem states, keeps the
+proofs, and must fail to elaborate. Run from the patched Blanc tree (work/blanc after ./check.sh):
+
+    python3 -I <repo>/controls/statement-mutants.py
+
+Exits 0 when every mutant is rejected, 1 when one elaborates.
+"""
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+BASE = "Blanc/Lift/BrainChain"
+
+MUTANTS = [
+    ("safe address moved by one", "Gate/Guards.lean",
+     "def safe : Adr := 0xdfefbdbf680568e8dc44abbbd657c0701964cc8c",
+     "def safe : Adr := 0xdfefbdbf680568e8dc44abbbd657c0701964cc8d"),
+    ("watcher read from slot 1", "Gate/Guards.lean",
+     "(b.getStorVal sevm.currentTarget 0).toAdr", "(b.getStorVal sevm.currentTarget 1).toAdr"),
+    ("setPaused selector swapped for veto's", "Gate/Guards.lean",
+     "def setPausedSelector : B256 := 0x5b95e0a6", "def setPausedSelector : B256 := 0xb9180682"),
+    ("watcher may unpause", "Gate/Guards.lean",
+     "(Sevm.argWord F.sevm 0 ≠ 0 ∧ F.sevm.caller = watcherIn F.sevm F.devm) := by\n  have neutral",
+     "(Sevm.argWord F.sevm 0 = 0 ∧ F.sevm.caller = watcherIn F.sevm F.devm) := by\n  have neutral"),
+    ("veto by the Safe only", "Gate/Guards.lean",
+     "    F.sevm.caller = safe ∨ F.sevm.caller = watcherIn F.sevm F.devm := by",
+     "    F.sevm.caller = safe := by"),
+    ("watcher set by the watcher", "Gate/Guards.lean",
+     "    (selector : Sevm.selector F.sevm = setWatcherSelector)\n    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :\n    F.sevm.caller = safe := by",
+     "    (selector : Sevm.selector F.sevm = setWatcherSelector)\n    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :\n    F.sevm.caller = watcherIn F.sevm F.devm := by"),
+    ("gate writes slot 1", "Gate/Writes.lean",
+     "    write.key = 0 ∧ Sevm.selector", "    write.key = 1 ∧ Sevm.selector"),
+    ("board owner read from slot 3", "Board/Guards.lean",
+     "(b.getStorVal sevm.currentTarget 4).toAdr", "(b.getStorVal sevm.currentTarget 3).toAdr"),
+    ("board guardian read from slot 6", "Board/Guards.lean",
+     "(b.getStorVal sevm.currentTarget 5).toAdr", "(b.getStorVal sevm.currentTarget 6).toAdr"),
+    ("guardian replaced by the guardian", "Board/Guards.lean",
+     "    (selector : Sevm.selector F.sevm = setGuardianSelector)\n    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :\n    F.sevm.caller = ownerIn F.sevm F.devm := by",
+     "    (selector : Sevm.selector F.sevm = setGuardianSelector)\n    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :\n    F.sevm.caller = guardianIn F.sevm F.devm := by"),
+    ("board pause by the guardian only", "Board/Guards.lean",
+     "    F.sevm.caller = guardianIn F.sevm F.devm ∨ F.sevm.caller = ownerIn F.sevm F.devm := by\n  have neutral",
+     "    F.sevm.caller = guardianIn F.sevm F.devm := by\n  have neutral"),
+    ("paused word written by setGuardian is left out", "Board/Writes.lean",
+     "    Sevm.selector root.sevm = setPausedSelector ∨ Sevm.selector root.sevm = setGuardianSelector ∨\n      Sevm.selector root.sevm = postSelector ∨ HashSlot root.sevm 5 := by",
+     "    Sevm.selector root.sevm = setPausedSelector ∨\n      Sevm.selector root.sevm = postSelector ∨ HashSlot root.sevm 5 := by"),
+]
+
+
+def main() -> int:
+    failed = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (name, rel, old, new) in enumerate(MUTANTS, 1):
+            source = pathlib.Path(BASE, rel).read_text()
+            if source.count(old) != 1:
+                print(f"S{i:02d} {name}: pattern not found once in {rel}")
+                failed += 1
+                continue
+            path = pathlib.Path(tmp, f"S{i:02d}.lean")
+            path.write_text(source.replace(old, new))
+            run = subprocess.run(["lake", "env", "lean", str(path)], capture_output=True, text=True)
+            if run.returncode == 0:
+                print(f"S{i:02d} {name}: ELABORATED")
+                failed += 1
+            else:
+                first = next((l for l in run.stdout.splitlines() if "error" in l), "error")
+                print(f"S{i:02d} {name}: rejected ({first.split(': error: ')[-1][:70]})")
+    print(f"{len(MUTANTS) - failed} of {len(MUTANTS)} statement mutants rejected")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

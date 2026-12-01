@@ -1,0 +1,27 @@
+import Blanc.Lift.BrainChain.Gate.Writes
+import Blanc.Lift.BrainChain.Board.Writes
+
+/-!
+# Axioms behind every headline theorem
+
+`check.sh` runs this file and fails unless every line printed below names only `propext`,
+`Classical.choice` and `Quot.sound`. A `sorry` anywhere in a proof shows up here as `sorryAx`, and
+`native_decide` as `Lean.ofReduceBool`.
+-/
+
+-- GuardianGate: the certificate, then the theorems.
+#print axioms Blanc.Lift.BrainChain.Gate.cert_check
+#print axioms Blanc.Lift.BrainChain.Gate.jumps_ok
+#print axioms Blanc.Lift.BrainChain.Gate.setPaused_requires_safe_or_watcher
+#print axioms Blanc.Lift.BrainChain.Gate.unpause_requires_safe
+#print axioms Blanc.Lift.BrainChain.Gate.veto_requires_safe_or_watcher
+#print axioms Blanc.Lift.BrainChain.Gate.setWatcher_requires_safe
+#print axioms Blanc.Lift.BrainChain.Gate.storage_writes
+
+-- TaskBoard.
+#print axioms Blanc.Lift.BrainChain.Board.cert_check
+#print axioms Blanc.Lift.BrainChain.Board.jumps_ok
+#print axioms Blanc.Lift.BrainChain.Board.setPaused_requires_guardian_or_owner
+#print axioms Blanc.Lift.BrainChain.Board.setGuardian_requires_owner
+#print axioms Blanc.Lift.BrainChain.Board.setOwner_requires_owner
+#print axioms Blanc.Lift.BrainChain.Board.pausedWord_writes
