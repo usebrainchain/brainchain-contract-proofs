@@ -4,6 +4,8 @@ proofs, and must fail to elaborate. Run from the patched Blanc tree (work/blanc 
 
     python3 -I <repo>/controls/statement-mutants.py
 
+An optional first and last mutant number (1-based, inclusive) runs a slice.
+
 Exits 0 when every mutant is rejected, 1 when one elaborates.
 """
 import pathlib
@@ -100,13 +102,40 @@ MUTANTS = [
      "(w / 0x1000000000000000000000000000000000000000000000000)", "(w / 0x100000000000000000000000000000000000000000000000000)"),
     ("finalize selector changed", "Board/Finalize.lean",
      "def finalizeSelector : B256 := 0x05261aea", "def finalizeSelector : B256 := 0x05261aeb"),
+    ("returned transfer: pointer bound 2^200", "Board/Pay.lean",
+     "∧\n      96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 201 := by",
+     "∧\n      96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 200 := by"),
+    ("returned transfer: replies of 2^255 bytes allowed", "Board/Pay.lean",
+     "    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)\n    (reads",
+     "    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 255)\n    (reads"),
+    ("fee in ten thousand and one parts", "Board/PaySettle.lean",
+     "(bounty &&& mask128) / Bytes.toB256 [39, 16]", "(bounty &&& mask128) / Bytes.toB256 [39, 17]"),
+    ("payee read from slot 5", "Board/PaySettle.lean",
+     "(base + Bytes.toB256 [6]))\n        (mask128 &&& ((mask128 &&& (mask128 &&& b.getStorVal",
+     "(base + Bytes.toB256 [5]))\n        (mask128 &&& ((mask128 &&& (mask128 &&& b.getStorVal"),
+    ("fee recipient read from slot 8", "Board/PaySettle.lean",
+     "(base + Bytes.toB256 [7]))\n        (feeOf w (mask128 &&& b.getStorVal",
+     "(base + Bytes.toB256 [8]))\n        (feeOf w (mask128 &&& b.getStorVal"),
+    ("payee receives the bounty and the fee", "Board/PaySettle.lean",
+     "          (mask128 &&& feeOf w (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1]))))) := by",
+     "          feeOf w (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1])))) := by"),
+    ("payment walk without its status premise", "Board/PaySettle.lean",
+     "(hp : p.toNat < 2 ^ 160) (hpay : pay ≠ 0)\n    (run : Reach P cert.prog sevm ⟨St b (a0 :: pay",
+     "(hp : p.toNat < 2 ^ 160)\n    (run : Reach P cert.prog sevm ⟨St b (a0 :: pay"),
+    ("payment walk without the release call", "Board/PaySettle.lean",
+     "    (∃ f, T.f = .next (.exec .call) f) → ReleaseCall T.d ∨ ∃ w : B256,",
+     "    (∃ f, T.f = .next (.exec .call) f) → ∃ w : B256,"),
 ]
 
 
 def main() -> int:
+    first = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    last = int(sys.argv[2]) if len(sys.argv) > 2 else len(MUTANTS)
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         for i, (name, rel, old, new) in enumerate(MUTANTS, 1):
+            if not first <= i <= last:
+                continue
             source = pathlib.Path(BASE, rel).read_text()
             if source.count(old) != 1:
                 print(f"S{i:02d} {name}: pattern not found once in {rel}")
@@ -121,7 +150,8 @@ def main() -> int:
             else:
                 first = next((l for l in run.stdout.splitlines() if "error" in l), "error")
                 print(f"S{i:02d} {name}: rejected ({first.split(': error: ')[-1][:70]})")
-    print(f"{len(MUTANTS) - failed} of {len(MUTANTS)} statement mutants rejected")
+    ran = min(last, len(MUTANTS)) - first + 1
+    print(f"{ran - failed} of {ran} statement mutants rejected")
     return 1 if failed else 0
 
 

@@ -3,6 +3,7 @@ import Blanc.Lift.BrainChain.Board.Writes
 import Blanc.Lift.BrainChain.Executor.Marks
 import Blanc.Lift.BrainChain.Board.Transfer
 import Blanc.Lift.BrainChain.Board.Finalize
+import Blanc.Lift.BrainChain.Board.PaySettle
 
 /-!
 # The exact statements, pinned
@@ -357,5 +358,46 @@ example {R N : Exec.Deriv}
         (mask128 &&& R.devm.getStorVal R.sevm.currentTarget
           (taskSlot (Sevm.argWord R.sevm 0) + 1)) :=
   finalize_refunds_poster pc onCode stack memory selector fork apart hstatus chain external
+
+-- BrainChain: Board.feeOf
+example (w bounty : B256) :
+    feeOf w bounty = (Bytes.toB256 [255, 255] &&& w / Bytes.toB256 [1] <<< (Bytes.toB256 [160]).toNat) *
+      (bounty &&& mask128) / Bytes.toB256 [39, 16] := rfl
+
+-- BrainChain: Board.safeTransfer_returned
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {I : Bytes} {G : Nat} (fork : CoveredFork sevm.benvStat.fork)
+    {v tw kw ρ p : B256} {S : List B256} {D : Devm}
+    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (reads : Mem.Reads M I) (wf : Mem.Wf M) (ptr : I.sliceD 64 32 0 = p.toBytes)
+    (lo : 96 ≤ p.toNat) (hi : p.toNat + 2 ^ 201 + 0x200 < 2 ^ 256)
+    (run : SFunc.RunP P cert.prog sevm (St b (v :: tw :: kw :: ρ :: S) M G) t_36ee_c134
+      (.returned D)) :
+    ∃ (d3 : Devm) (M' : Mem) (G' : Nat) (q : B256), D = St d3 S M' G' ∧ PtrInv M' q ∧
+      96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 201 :=
+  safeTransfer_returned project fork hrep reads wf ptr lo hi run
+
+-- BrainChain: Board.settle_pay
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {T : Conf} {S : List B256}
+    (fork : CoveredFork sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    {a0 pay base id ρ p : B256} {K : List SFunc} {E : List Nat}
+    (hE : ExecFreeSet cert.prog E = true)
+    (hL : ∀ k ∈ [173, 158, 5, 29, 132, 133, 136, 50], k ∈ E)
+    (hK : ∀ s ∈ K, s.execFreeIn E = true)
+    (inv : PtrInv M p) (lo : 96 ≤ p.toNat) (hp : p.toNat < 2 ^ 160) (hpay : pay ≠ 0)
+    (run : Reach P cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2ba4_c107, K⟩ T)
+    (hT : AtExec T) :
+    (∃ f, T.f = .next (.exec .call) f) → ReleaseCall T.d ∨ ∃ w : B256,
+      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]))
+        (feeOf w (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1])) &&& mask128) ∨
+      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]))
+        (mask128 &&& ((mask128 &&& (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1]))) -
+          (mask128 &&& feeOf w (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1]))))) :=
+  settle_pay project fork hrep hrepS hE hL hK inv lo hp hpay run hT
 
 end Blanc.Lift.BrainChain.Board

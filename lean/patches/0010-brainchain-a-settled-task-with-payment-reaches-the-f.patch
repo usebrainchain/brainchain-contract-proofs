@@ -1,0 +1,497 @@
+From 85b4c346de2b61e95b5743cb9d452f327c0ac448 Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Wed, 2 Dec 2026 10:00:00 +0000
+Subject: [PATCH 10/10] brainchain: a settled task with payment reaches the fee
+ and payee transfers
+
+---
+ Blanc/Lift/BrainChain/Board/PaySettle.lean | 477 +++++++++++++++++++++
+ 1 file changed, 477 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/PaySettle.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/PaySettle.lean b/Blanc/Lift/BrainChain/Board/PaySettle.lean
+new file mode 100644
+index 0000000..cd450ff
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/PaySettle.lean
+@@ -0,0 +1,477 @@
++import Blanc.Lift.BrainChain.Board.Pay
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {I : Bytes} {G : Nat}
++
++include project in
++theorem mul132_returned {x y r : B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: y :: r :: S) M G) t_410a_c132 (.returned D)) :
++    ∃ G', D = St b ((y * x) :: S) M G' := by
++  unfold t_410a_c132 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · exact (rpw_jumpsDead run (by decide +kernel)).elim
++  rw [show cert.prog[29]? = some t_1f9c_c29 from rfl] at hk
++  cases hk
++  unfold t_1f9c_c29 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++
++include project in
++theorem div133_returned {x y r : B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: y :: r :: S) M G) t_4121_c133 (.returned D)) :
++    ∃ G', D = St b ((x / y) :: S) M G' := by
++  unfold t_4121_c133 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead run (by decide +kernel)).elim
++  unfold t_413b_c133 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem sub136_returned {x y r : B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: y :: r :: S) M G) t_4140_c136 (.returned D)) :
++    ∃ G', D = St b (((mask128 &&& x) - (mask128 &&& y)) :: S) M G' := by
++  unfold t_4140_c136 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · exact (rpw_jumpsDead run (by decide +kernel)).elim
++  rw [show cert.prog[61]? = some t_398a_c61 from rfl] at hk
++  cases hk
++  unfold t_398a_c61 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem isStaked_returned2 (fork : CoveredFork sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200) {D : Devm} {m ρ p : B256}
++    (inv : PtrInv M p) (lo : 96 ≤ p.toNat) (hp : p.toNat < 2 ^ 160)
++    (run : SFunc.RunP P cert.prog sevm (St b (m :: ρ :: S) M G) t_3633_c122 (.returned D)) :
++    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r : B256) (out : List UInt8),
++      D = St d2 (r :: S) M' G' ∧ out.length < 2 ^ 200 ∧
++      PtrInv M' (bumpFp p out.length.toB256) ∧ 96 ≤ (bumpFp p out.length.toB256).toNat ∧
++      (bumpFp p out.length.toB256).toNat + 0x200 < 2 ^ 256 ∧
++      (bumpFp p out.length.toB256).toNat ≤ p.toNat + 2 ^ 200 + 31 := by
++  have n4 := n4'
++  have n32 := n32'
++  have n36 := n36'
++  have n64 := n64'
++  have n68 := n68'
++  have n100 := n100'
++  unfold t_3633_c122 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨c, _, _, _, _⟩
++  swap
++  · exact absurd c (by decide)
++  unfold t_3667_c122 at run
++  repeat inv_y
++  ml
++  rw [hml n64] at run
++  repeat inv_y
++  ms
++  repeat inv_y
++  ms
++  repeat inv_y
++  ml
++  rw [hml n64] at run
++  repeat inv_y
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d2, call, run⟩ := rpw_next run
++  obtain ⟨flag, out, post, bound, answered⟩ := ri_staticcall_bounded fork (project call)
++  have hout := hrepS call
++  rw [post.returnData] at hout
++  rw [post.eq_St] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨accepted, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_36ca_c122 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, _, _, hml, inv, run⟩ := rpw_mload_ptr project
++    ((inv.extends' _).write p.toNat (out.take (Bytes.toB256 [32]).toNat) (Or.inl lo)) run
++  rw [hml n64] at run
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  rw [post.returnData] at run
++  repeat inv_y
++  obtain ⟨_, _, inv, run⟩ := rpw_mstore_fp project inv (by
++    simp only [n64]) run
++  repeat inv_y
++  simp only [List.set_cons_zero, List.set_cons_succ, Fin.isValue, Fin.val_zero, Fin.val_one] at run
++  obtain ⟨_, D1, c173, run⟩ := rpw_callRet (g := t_4324_c173) rfl run
++  obtain ⟨notShort, M5, _, v, inv5, rfl⟩ := decode173_returned project inv c173
++  rw [add_sub_cancel_left''] at notShort
++  have short := lt_of_not_slt notShort
++  rw [B256.toNat_toB256_of_lt bound] at short
++  unfold t_1f9c_c29 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  have bb := bumpFp_bounds (p := p) (n := out.length.toB256)
++    (by rw [B256.toNat_toB256_of_lt bound]; omega)
++  rw [B256.toNat_toB256_of_lt bound] at bb
++  exact ⟨_, _, _, _, _, rfl, hout, inv5, by omega, by omega, by omega⟩
++
++
++
++include project in
++theorem rr_log3_ptr {p i sz t1 t2 t3 : B256} {S : List B256} {f : SFunc} {K : List SFunc}
++    {T : Conf} {fs : List SFunc} (h : PtrInv M p)
++    (run : Reach P fs sevm ⟨St b (i :: sz :: t1 :: t2 :: t3 :: S) M G, .next (.reg (.log 3)) f, K⟩ T)
++    (hT : AtExec T) :
++    ∃ (M' : Mem) (G' : Nat), PtrInv M' p ∧
++      Reach P fs sevm ⟨St (b.addLog ⟨sevm.currentTarget, [t1, t2, t3], (M.read i.toNat sz.toNat).1⟩) S M' G',
++        f, K⟩ T := by
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_log3 (project step)
++  exact ⟨_, _, h.extend _ _, run⟩
++
++include project in
++theorem rr_log4_ptr {p i sz t1 t2 t3 t4 : B256} {S : List B256} {f : SFunc} {K : List SFunc}
++    {T : Conf} {fs : List SFunc} (h : PtrInv M p)
++    (run : Reach P fs sevm ⟨St b (i :: sz :: t1 :: t2 :: t3 :: t4 :: S) M G, .next (.reg (.log 4)) f, K⟩ T)
++    (hT : AtExec T) :
++    ∃ (M' : Mem) (G' : Nat), PtrInv M' p ∧
++      Reach P fs sevm ⟨St (b.addLog ⟨sevm.currentTarget, [t1, t2, t3, t4], (M.read i.toNat sz.toNat).1⟩) S M' G',
++        f, K⟩ T := by
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_log4 (project step)
++  exact ⟨_, _, h.extend _ _, run⟩
++
++theorem addLog_state (b : Devm) (l : Log) : (b.addLog l).state = b.state := rfl
++
++
++theorem and_mx_m' (x m : B256) : (x &&& m) &&& m = x &&& m := by
++  obtain ⟨⟨a, b⟩, ⟨c, d⟩⟩ := m
++  obtain ⟨⟨e, f⟩, ⟨g, h⟩⟩ := x
++  show (⟨⟨(e &&& a) &&& a, (f &&& b) &&& b⟩, ⟨(g &&& c) &&& c, (h &&& d) &&& d⟩⟩ : B256) =
++    ⟨⟨e &&& a, f &&& b⟩, ⟨g &&& c, h &&& d⟩⟩
++  rw [UInt64.and_assoc, UInt64.and_assoc, UInt64.and_assoc, UInt64.and_assoc]
++  simp only [UInt64.and_self]
++
++theorem and_m_xm_m (m x : B256) : m &&& ((x &&& m) &&& m) = m &&& x := by
++  rw [and_mx_m' x m, and_m_x_m]
++
++theorem and_m_m_x (m x : B256) : m &&& (m &&& x) = m &&& x := by
++  obtain ⟨⟨a, b⟩, ⟨c, d⟩⟩ := m
++  obtain ⟨⟨e, f⟩, ⟨g, h⟩⟩ := x
++  show (⟨⟨a &&& (a &&& e), b &&& (b &&& f)⟩, ⟨c &&& (c &&& g), d &&& (d &&& h)⟩⟩ : B256) =
++    ⟨⟨a &&& e, b &&& f⟩, ⟨c &&& g, d &&& h⟩⟩
++  rw [← UInt64.and_assoc, ← UInt64.and_assoc, ← UInt64.and_assoc, ← UInt64.and_assoc]
++  simp only [UInt64.and_self]
++
++include project in
++/-- The payee's transfer: after the subtraction helper, the second token call pays
++`mask128 & ((mask128 & bounty) - (mask128 & fee))` to the payee word as stored at the call. -/
++theorem pay49 (fork : CoveredFork sevm.benvStat.fork) {F bounty a0 pay base id ρ p : B256}
++    {S : List B256} {K : List SFunc} {T : Conf}
++    {E : List Nat} (hE : ExecFreeSet cert.prog E = true) (hL : ∀ k ∈ [136, 50], k ∈ E)
++    (hK : ∀ s ∈ K, s.execFreeIn E = true) (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
++    (hi : p.toNat + 0x200 < 2 ^ 256)
++    (run : Reach P cert.prog sevm ⟨St b (F :: bounty :: a0 :: pay :: base :: id :: ρ :: S) M G,
++      t_2d59_c49, K⟩ T) (hT : AtExec T) :
++    (∃ f, T.f = .next (.exec .call) f) →
++      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]))
++        (mask128 &&& ((mask128 &&& bounty) - (mask128 &&& F))) := by
++  unfold t_2d59_c49 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_w
++  sm
++  obtain ⟨_, D1, c136, run⟩ := rr_callOver hE (show cert.prog[136]? = some t_4140_c136 from rfl)
++    (hL 136 (by simp)) run hT
++  obtain ⟨_, rfl⟩ := sub136_returned project c136
++  sm
++  unfold t_2d75_c49 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_w
++  sm
++  obtain ⟨_, g134, _, hk, pop, inside | ⟨D, callee, run⟩⟩ := Reach.call run hT
++  · rw [show cert.prog[134]? = some t_36ee_c134 from rfl] at hk
++    cases hk
++    obtain ⟨-, e⟩ := St.of_pop1 pop
++    obtain ⟨T', r', hT'⟩ := inside
++    obtain ⟨I, reads, wf, ptr⟩ := inv
++    obtain ⟨hf, hst, tr⟩ := safeTransfer_call project reads wf ptr lo hi (e ▸ r')
++      (by have := hT; rw [hT'] at this; exact this)
++    intro _
++    have ge : T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]) =
++        b.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]) := by
++      rw [hT']
++      show T'.d.getStorVal _ _ = _
++      rw [getStorVal_of_state hst]
++      exact getStorVal_afterSload
++    rw [show T.d = T'.d by rw [hT']; rfl] at *
++    rw [ge]
++    have key : ∀ tok dst amt, tok = tokenWord →
++        dst = addrMask &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]) →
++        amt = mask128 &&& ((mask128 &&& bounty) - (mask128 &&& F)) →
++        TransferAt T'.d tok dst amt → TransferAt T'.d tokenWord
++          (addrMask &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]))
++          (mask128 &&& ((mask128 &&& bounty) - (mask128 &&& F))) := by
++      intro tok dst amt h1 h2 h3 h
++      subst h1 h2 h3
++      exact h
++    exact key _ _ _ rfl (and_m_m_x _ _) rfl tr
++  · exact fun ⟨f, hf⟩ => (Reach.false_of_execFree hE run hT
++      (execFreeIn_mono (L := [50]) (by decide +kernel) (fun k hk => hL k (by simp at hk ⊢; omega))) hK).elim
++
++
++/-- The fee a settled task's payout is charged: the fee slot's basis points of the bounty. -/
++def feeOf (w bounty : B256) : B256 :=
++  (Bytes.toB256 [255, 255] &&& w / Bytes.toB256 [1] <<< (Bytes.toB256 [160]).toNat) *
++    (bounty &&& mask128) / Bytes.toB256 [39, 16]
++
++include project in
++theorem pay48 (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    {bounty a0 pay base id ρ p : B256} {S : List B256} {K : List SFunc} {T : Conf}
++    {E : List Nat} (hE : ExecFreeSet cert.prog E = true) (hL : ∀ k ∈ [132, 133, 136, 50], k ∈ E)
++    (hK : ∀ s ∈ K, s.execFreeIn E = true) (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
++    (hi : p.toNat + 2 ^ 201 + 0x200 < 2 ^ 256) (hpay : pay ≠ 0)
++    (run : Reach P cert.prog sevm ⟨St b (bounty :: a0 :: pay :: base :: id :: ρ :: S) M G,
++      t_2c7a_c48, K⟩ T) (hT : AtExec T) :
++    (∃ f, T.f = .next (.exec .call) f) →
++      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]))
++        (feeOf (b.getStorVal sevm.currentTarget (base + Bytes.toB256 [7])) bounty &&& mask128) ∨
++      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]))
++        (mask128 &&& ((mask128 &&& bounty) -
++          (mask128 &&& feeOf (b.getStorVal sevm.currentTarget (base + Bytes.toB256 [7])) bounty))) := by
++  have n4 := n4'
++  have n32 := n32'
++  have n36 := n36'
++  have n64 := n64'
++  have n68 := n68'
++  have n100 := n100'
++  unfold t_2c7a_c48 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨c, _, _⟩
++  swap
++  · exact absurd (B256.eqCheck_ne_zero_iff.mp c) hpay
++  unfold t_2c81_c48 at run
++  repeat rr_w
++  sm
++  obtain ⟨_, D1, c132, run⟩ := rr_callOver hE (show cert.prog[132]? = some t_410a_c132 from rfl)
++    (hL 132 (by simp)) run hT
++  obtain ⟨_, rfl⟩ := mul132_returned project c132
++  unfold t_2ca9_c48 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_w
++  sm
++  obtain ⟨_, D2, c133, run⟩ := rr_callOver hE (show cert.prog[133]? = some t_4121_c133 from rfl)
++    (hL 133 (by simp)) run hT
++  obtain ⟨_, rfl⟩ := div133_returned project c133
++  unfold t_2cb3_c48 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_w
++  sm
++  rcases rr_branchTo run hT with ⟨_, _, run⟩ | ⟨c, g49, _, hk49, run⟩
++  · unfold t_2cc5_c48 at run
++    repeat rr_w
++    sm
++    obtain ⟨_, g134, _, hk, pop, inside | ⟨D, callee, run⟩⟩ := Reach.call run hT
++    · rw [show cert.prog[134]? = some t_36ee_c134 from rfl] at hk
++      cases hk
++      obtain ⟨-, e⟩ := St.of_pop1 pop
++      obtain ⟨T', r', hT'⟩ := inside
++      obtain ⟨I, reads, wf, ptr⟩ := inv
++      obtain ⟨hf, hst, tr⟩ := safeTransfer_call project reads wf ptr lo (by omega) (e ▸ r')
++        (by have := hT; rw [hT'] at this; exact this)
++      intro _
++      left
++      have ge : T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]) =
++          b.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]) := by
++        rw [hT']
++        show T'.d.getStorVal _ _ = _
++        rw [getStorVal_of_state hst]
++        rw [getStorVal_afterSload, getStorVal_afterSload]
++      rw [show T.d = T'.d by rw [hT']; rfl] at *
++      rw [ge]
++      have key : ∀ tok dst amt, tok = tokenWord →
++          dst = addrMask &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]) →
++          amt = feeOf (b.getStorVal sevm.currentTarget (base + Bytes.toB256 [7])) bounty &&& mask128 →
++          TransferAt T'.d tok dst amt → TransferAt T'.d tokenWord
++            (addrMask &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]))
++            (feeOf (b.getStorVal sevm.currentTarget (base + Bytes.toB256 [7])) bounty &&& mask128) := by
++        intro tok dst amt h1 h2 h3 h
++        subst h1 h2 h3
++        exact h
++      exact key _ _ _ rfl (by rw [getStorVal_afterSload]; exact and_m_x_m _ _) rfl tr
++    · rw [show cert.prog[134]? = some t_36ee_c134 from rfl] at hk
++      cases hk
++      obtain ⟨-, e⟩ := St.of_pop1 pop
++      obtain ⟨I, reads, wf, ptr⟩ := inv
++      obtain ⟨d3, M3, G3, q, rfl, inv3, hq1, hq2⟩ :=
++        safeTransfer_returned project fork hrep reads wf ptr lo hi (e ▸ callee)
++      have inv := inv3
++      unfold t_2d09_c48 at run
++      obtain ⟨_, run⟩ := rr_dest run hT
++      repeat rr_w
++      sm
++      rml
++      rw [hml n64] at run
++      repeat rr_w
++      sm
++      rms
++      repeat rr_w
++      sm
++      rml
++      rw [hml n64] at run
++      repeat rr_w
++      sm
++      obtain ⟨_, _, inv, run⟩ := rr_log3_ptr project inv run hT
++      intro hc
++      right
++      exact pay49 project fork hE (fun k hk => hL k (by simp at hk ⊢; omega)) hK inv hq1
++        (by omega) run hT hc
++  · rw [show cert.prog[49]? = some t_2d59_c49 from rfl] at hk49
++    cases hk49
++    intro hc
++    right
++    exact pay49 project fork hE (fun k hk => hL k (by simp at hk ⊢; omega)) hK inv lo
++      (by omega) run hT hc
++
++
++set_option maxHeartbeats 1500000 in
++set_option maxRecDepth 100000 in
++include project in
++theorem settle_pay (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {a0 pay base id ρ p : B256}
++    {K : List SFunc} {E : List Nat} (hE : ExecFreeSet cert.prog E = true)
++    (hL : ∀ k ∈ [173, 158, 5, 29, 132, 133, 136, 50], k ∈ E)
++    (hK : ∀ s ∈ K, s.execFreeIn E = true)
++    (inv : PtrInv M p) (lo : 96 ≤ p.toNat) (hp : p.toNat < 2 ^ 160) (hpay : pay ≠ 0)
++    (run : Reach P cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2ba4_c107, K⟩ T)
++    (hT : AtExec T) :
++    (∃ f, T.f = .next (.exec .call) f) → ReleaseCall T.d ∨ ∃ w : B256,
++      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]))
++        (feeOf w (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1])) &&& mask128) ∨
++      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [6]))
++        (mask128 &&& ((mask128 &&& (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1]))) -
++          (mask128 &&& feeOf w (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1]))))) := by
++  have n4 := n4'
++  have n32 := n32'
++  have n36 := n36'
++  have n64 := n64'
++  have n68 := n68'
++  have n100 := n100'
++  unfold t_2ba4_c107 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branch run hT with ⟨hz, _, _⟩ | ⟨_, _, run⟩
++  · exact absurd hz hpay
++  unfold t_2bbe_c107 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  unfold t_2bc1_c47 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_x
++  rcases rr_branch run hT with ⟨c, _, _⟩ | ⟨_, _, run⟩
++  · exact absurd c (by decide)
++  obtain ⟨_, run⟩ := rr_dest run hT
++  repeat rr_z
++  obtain ⟨_, g122, _, hk, pop, inside | ⟨D, callee, run⟩⟩ := Reach.call run hT
++  · obtain ⟨T', r', hT'⟩ := inside
++    rw [show cert.prog[122]? = some t_3633_c122 from rfl] at hk
++    cases hk
++    obtain ⟨-, e⟩ := St.of_pop1 pop
++    obtain ⟨f, hf⟩ := isStaked_inside project fork inv lo hp (e ▸ r') (by
++      have := hT; rw [hT'] at this; exact this)
++    intro ⟨f2, hf2⟩
++    rw [hT'] at hf2
++    have h23 : T'.f = SFunc.next (Ninst.exec Xinst.call) f2 := hf2
++    exact absurd (h23.symm.trans hf) (by intro h; injection h with h1; injection h1 with h2; cases h2)
++  · rw [show cert.prog[122]? = some t_3633_c122 from rfl] at hk
++    cases hk
++    obtain ⟨-, e⟩ := St.of_pop1 pop
++    obtain ⟨d2, M2, G2, r, out, rfl, short, inv2, lo2, hi2, hb2⟩ :=
++      isStaked_returned2 project fork hrepS inv lo hp (e ▸ callee)
++    unfold t_2bf7_c47 at run
++    obtain ⟨_, run⟩ := rr_dest run hT
++    repeat rr_x
++    generalize bumpFp p out.length.toB256 = p2 at inv2 lo2 hi2 hb2
++    have inv := inv2
++    have lo := lo2
++    have hi : p2.toNat + 2 ^ 201 + 0x200 < 2 ^ 256 := by
++      have : (2 : Nat) ^ 160 + 2 ^ 200 + 31 + 2 ^ 201 + 0x200 < 2 ^ 256 := by norm_num
++      omega
++    rcases rr_branchTo run hT with ⟨_, _, run⟩ | ⟨c, g48, _, hk48, run⟩
++    · unfold t_2bfd_c47 at run
++      repeat rr_w
++      rml
++      rw [hml n64] at run
++      repeat rr_w
++      rms
++      repeat rr_w
++      rms
++      repeat rr_w
++      rml
++      rw [hml n64] at run
++      repeat rr_w
++      rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++      · exact (Reach.false_of_execFree (E := E) hE run hT
++          (execFreeIn_mono (L := []) (by decide +kernel) (by simp)) hK).elim
++      repeat rr_w
++      unfold t_2c63_c47 at run
++      obtain ⟨_, run⟩ := rr_dest run hT
++      repeat rr_w
++      rcases Reach.exec run with here | ⟨d', step, run⟩
++      · subst here
++        intro _
++        left
++        exact ⟨_, _, rfl⟩
++      obtain ⟨flag, post⟩ := ri_call_post fork (project step)
++      rw [St.self post.stack rfl] at run
++      repeat rr_w
++      simp only [List.set_cons_zero, List.set_cons_succ, Fin.isValue, Fin.val_zero, Fin.val_one] at run
++      rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨ok, _, run⟩
++      · exact (Reach.false_of_execFree (E := E) hE run hT
++          (execFreeIn_mono (L := []) (by decide +kernel) (by simp)) hK).elim
++      have nz : flag ≠ 0 := by
++        intro h
++        subst h
++        exact ok (by decide)
++      obtain ⟨hmem, -⟩ := post.settled nz
++      unfold t_2c75_c47 at run
++      obtain ⟨_, run⟩ := rr_dest run hT
++      repeat rr_w
++      rw [hmem] at run
++      have r48 := pay48 project fork hrep hE (fun k hk => hL k (by simp at hk ⊢; omega)) hK
++        ((inv.extends' _).write p2.toNat _ (Or.inl lo)) lo hi hpay run hT
++      intro hc
++      right
++      exact ⟨_, r48 hc⟩
++    · rw [show cert.prog[48]? = some t_2c7a_c48 from rfl] at hk48
++      cases hk48
++      intro hc
++      right
++      have r48 := pay48 project fork hrep hE (fun k hk => hL k (by simp at hk ⊢; omega)) hK inv2 lo2 hi
++        hpay run hT
++      exact ⟨_, r48 hc⟩
++
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+-- 
+2.43.0
+

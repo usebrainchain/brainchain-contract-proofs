@@ -97,9 +97,11 @@ The statement form exists: `ReachKit.lean` walks a frame's prefix to any externa
 
 The balance invariant needs all of that for every entry point, and a history argument across calls.
 
+Proved so far, as supporting lemmas for the payment theorems (names in `CLAIMS.md`): the safe-transfer helper's call (`safeTransfer_call`) and its return, with the free pointer it leaves in range (`safeTransfer_returned`); a `finalize` of an open, hired or submitted task refunds the poster (`finalize_refunds_poster`); and the payment arm of a settlement, whose only token calls are the fee to the fee slot's address and the bounty less that fee to the payee slot's address (`settle_pay`). The last two lemmas assume that no reply to a call of the frame is 2^200 bytes or longer, which the EVM's gas rule enforces and the model does not. The walks of `finalize` for graded, disputed, ruled and appealed tasks, and the DecisionLog decoding, are not done.
+
 ## How it was checked
 
-- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 20 theorems in `lean/Axioms.lean`, fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
+- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 25 theorems in `lean/Axioms.lean`, fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
 - **Kernel replay.** Every module the patches add is replayed declaration by declaration with `leanchecker`.
 - **Exact statements.** `lean/Claims.lean` restates every theorem and every definition its statement unfolds to, and `check.sh` elaborates it against the fresh build, so a weakened statement fails.
 - **The bytes are the chain's.** `check.sh` prints the certified bytes from Lean, hashes them and compares them with `eth_getCode` on chain 274663.

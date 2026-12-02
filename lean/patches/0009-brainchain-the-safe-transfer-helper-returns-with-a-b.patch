@@ -1,0 +1,381 @@
+From 2b6e6d22a8c083150e6b7fd9e76702c40d9e452f Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Wed, 2 Dec 2026 09:00:00 +0000
+Subject: [PATCH 09/10] brainchain: the safe-transfer helper returns with a
+ bounded free pointer
+
+---
+ Blanc/Lift/BrainChain/Board/Pay.lean | 361 +++++++++++++++++++++++++++
+ 1 file changed, 361 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/Pay.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/Pay.lean b/Blanc/Lift/BrainChain/Board/Pay.lean
+new file mode 100644
+index 0000000..5f02cec
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/Pay.lean
+@@ -0,0 +1,361 @@
++import Blanc.Lift.BrainChain.Board.Settle
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++set_option hygiene false in
++macro "inv_d" : tactic => `(tactic| first | inv_x | (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rpw_next run
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_returndatasize (project step)
++  | obtain ⟨_, _, rfl⟩ := Blanc.Lift.ri_returndatacopy (project step)))
++
++set_option hygiene false in
++macro "inv_z" : tactic => `(tactic| first | inv_y | (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rpw_next run
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_returndatasize (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_mul (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_div (project step)))
++
++set_option hygiene false in
++macro "sm" : tactic => `(tactic| try simp only [List.set_cons_zero, List.set_cons_succ, Fin.isValue,
++  Fin.val_zero, Fin.val_one] at run)
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {I : Bytes} {G : Nat}
++
++include project in
++theorem verify198_dead {S : List B256} {D : Devm} {a c : B256} (hc : c = 0)
++    (run : SFunc.RunP P cert.prog sevm (St b (a :: c :: S) M G) t_3807_c198 (.returned D)) : False := by
++  unfold t_3807_c198 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨h, _, _⟩
++  · exact rpw_jumpsDead run (by decide +kernel)
++  · exact h hc
++
++include project in
++theorem tail170 (fork : CoveredFork sevm.benvStat.fork) {y x a b' r q : B256} {R : List B256}
++    {D1 : Devm} (inv : PtrInv M q)
++    (run : SFunc.RunP P cert.prog sevm (St b (y :: x :: a :: b' :: r :: R) M G) t_3738_c170 (.returned D1)) :
++    ∃ (d' : Devm) (M' : Mem) (G' : Nat), D1 = St d' R M' G' ∧ PtrInv M' q := by
++  unfold t_3738_c170 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  sm
++  obtain ⟨_, _, _, _, inv5, run⟩ := rpw_mload_ptr project inv run
++  repeat inv_z
++  sm
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · unfold t_3746_c170 at run
++    repeat inv_z
++    obtain ⟨_, _, _, _, inv6, run⟩ := rpw_mload_ptr project inv5 run
++    repeat inv_z
++    sm
++    obtain ⟨_, D6, run, o6⟩ := rpw_callRet (g := t_4324_c173) rfl run
++    obtain ⟨-, M7, _, vv, inv7, rfl⟩ := decode173_returned project inv6 run
++    obtain ⟨_, run⟩ := rpw_dest o6
++    repeat inv_z
++    obtain ⟨_, run⟩ := rpw_dest run
++    repeat inv_z
++    rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++    · exact (rpw_jumpsDead run (by decide +kernel)).elim
++    unfold t_371f_c58 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    repeat inv_z
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, rfl, inv7⟩
++  · rw [show cert.prog[58]? = some t_375c_c58 from rfl] at hk
++    cases hk
++    unfold t_375c_c58 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    repeat inv_z
++    rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++    · exact (rpw_jumpsDead run (by decide +kernel)).elim
++    unfold t_371f_c58 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    repeat inv_z
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, rfl, inv5⟩
++
++theorem newfp_bound (p n : B256) (hn : n.toNat < 2 ^ 200) (hp : p.toNat + 2 ^ 201 + 0x200 < 2 ^ 256) :
++    96 ≤ (Bytes.toB256 [100] + p + ((n + Bytes.toB256 [63]) &&& ~~~Bytes.toB256 [31])).toNat ∧
++    (Bytes.toB256 [100] + p + ((n + Bytes.toB256 [63]) &&& ~~~Bytes.toB256 [31])).toNat ≤
++      p.toNat + 2 ^ 201 := by
++  have h63 : (Bytes.toB256 [63]).toNat = 63 := by decide
++  have hs : (n + Bytes.toB256 [63]).toNat = n.toNat + 63 := by
++    rw [toNat_add_of_lt (by rw [h63]; omega), h63]
++  have hand : ((n + Bytes.toB256 [63]) &&& ~~~Bytes.toB256 [31]).toNat ≤ n.toNat + 63 := by
++    rw [B256.toNat_and, ← hs]
++    exact Nat.and_le_left
++  have h100 : (Bytes.toB256 [100] + p).toNat = p.toNat + 100 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [100]).toNat = 100 by decide]; omega
++  have hsum : (Bytes.toB256 [100] + p + ((n + Bytes.toB256 [63]) &&& ~~~Bytes.toB256 [31])).toNat =
++      (Bytes.toB256 [100] + p).toNat + ((n + Bytes.toB256 [63]) &&& ~~~Bytes.toB256 [31]).toNat :=
++    toNat_add_of_lt (by omega)
++  rw [hsum, h100]
++  have : (2 : Nat) ^ 200 + 2 ^ 200 ≤ 2 ^ 201 := by norm_num
++  omega
++
++set_option hygiene false in
++macro "from3833" : tactic => `(tactic| (
++  unfold t_3833_c59 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead run (by decide +kernel)).elim
++  unfold t_385c_c59 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  obtain ⟨_, _, entry, run⟩ := rpw_jump run
++  rw [show cert.prog[57]? = some t_35c5_c57 from rfl] at entry
++  cases entry
++  unfold t_35c5_c57 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  obtain ⟨_, rfl⟩ := rpw_ret run))
++
++set_option hygiene false in
++macro "live198 " k:tacticSeq : tactic => `(tactic| (
++  unfold t_3807_c198 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead run (by decide +kernel)).elim
++  unfold t_381c_c198 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_z
++  sm
++  repeat inv_z
++  obtain ⟨_, _, _, _, inv4, run⟩ := rpw_mload_ptr project inv3 run
++  repeat inv_z
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · unfold t_3826_c198 at run
++    repeat inv_z
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, rfl⟩ := ri_extcodesize fork (project step)
++    repeat inv_z
++    from3833
++    ($k)
++  · rw [show cert.prog[59]? = some t_3833_c59 from rfl] at hk
++    cases hk
++    from3833
++    ($k)))
++
++set_option hygiene false in
++macro "tail2" : tactic => `(tactic| (
++  have run := o2
++  sm
++  obtain ⟨_, _, _, rfl, invF⟩ := tail170 project fork inv4 run
++  obtain ⟨_, run⟩ := rpw_dest o1
++  repeat inv_z
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, _, rfl, invF, hq1, hq2⟩))
++
++set_option maxHeartbeats 4000000 in
++include project in
++theorem safeTransfer_returned (fork : CoveredFork sevm.benvStat.fork)
++    {v tw kw ρ p : B256} {S : List B256} {D : Devm}
++    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (reads : Mem.Reads M I) (wf : Mem.Wf M) (ptr : I.sliceD 64 32 0 = p.toBytes)
++    (lo : 96 ≤ p.toNat) (hi : p.toNat + 2 ^ 201 + 0x200 < 2 ^ 256)
++    (run : SFunc.RunP P cert.prog sevm (St b (v :: tw :: kw :: ρ :: S) M G) t_36ee_c134 (.returned D)) :
++    ∃ (d3 : Devm) (M' : Mem) (G' : Nat) (q : B256), D = St d3 S M' G' ∧ PtrInv M' q ∧
++      96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 201 := by
++  unfold t_36ee_c134 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_y
++  obtain ⟨M1, p', _, hp', r1, w1, s1, run⟩ := rpw_mload_img project reads wf run
++  have n40 : (Bytes.toB256 [0x40]).toNat = 64 := by decide
++  rw [n40, ptr, B256.toB256_toBytes] at hp'
++  subst p'
++  repeat inv_y
++  obtain ⟨M2, I2, _, hI2, r2, w2, s2, run⟩ := rpw_mstore_img project r1 w1 run
++  repeat inv_y
++  obtain ⟨M3, I3, _, hI3, r3, w3, s3, run⟩ := rpw_mstore_img project r2 w2 run
++  repeat inv_y
++  obtain ⟨_, D1, run, o1⟩ := rpw_callRet (g := t_3601_c177) rfl run
++  unfold t_3601_c177 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_y
++  obtain ⟨M4, q, _, hq, r4, w4, s4, run⟩ := rpw_mload_img project r3 w3 run
++  repeat inv_y
++  obtain ⟨M5, I5, _, hI5, r5, w5, s5, run⟩ := rpw_mstore_img project r4 w4 run
++  repeat inv_y
++  obtain ⟨M6, I6, _, hI6, r6, w6, s6, run⟩ := rpw_mstore_img project r5 w5 run
++  repeat inv_y
++  obtain ⟨M7, w, _, hw, r7, w7, s7, run⟩ := rpw_mload_img project r6 w6 run
++  repeat inv_y
++  obtain ⟨M8, I8, _, hI8, r8, w8, s8, run⟩ := rpw_mstore_img project r7 w7 run
++  repeat inv_y
++  obtain ⟨_, _, entry, run⟩ := rpw_jump run
++  rw [show cert.prog[170]? = some t_3724_c170 from rfl] at entry
++  cases entry
++  unfold t_3724_c170 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, D2, run, o2⟩ := rpw_callRet (g := t_378a_c190) rfl run
++  unfold t_378a_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨M9, r, _, hr, r9, w9, s9, run⟩ := rpw_mload_img project r8 w8 run
++  repeat inv_y
++  obtain ⟨_, D3, c196, o3⟩ := rpw_callRet (g := t_433f_c196) rfl run
++  have n64 : (Bytes.toB256 [64]).toNat = 64 := by decide
++  have t24 : (p + Bytes.toB256 [36]).toNat = p.toNat + 36 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [36]).toNat = 36 by decide]; omega
++  have t44 : (p + Bytes.toB256 [68]).toNat = p.toNat + 68 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [68]).toNat = 68 by decide]; omega
++  rw [t24] at hI2
++  rw [t44] at hI3
++  rw [n64, hI3, Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI2,
++    Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), ptr, B256.toB256_toBytes] at hq
++  subst q
++  have len : Bytes.toB256 [100] + p - p - Bytes.toB256 [32] = 0x44 := by
++    apply B256.toNat_inj
++    have hp := B256.toNat_lt p
++    simp only [B256.toNat_sub, B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [100]).toNat = 100 by decide,
++      show (Bytes.toB256 [32]).toNat = 32 by decide, show (0x44 : B256).toNat = 68 by decide]
++    omega
++  rw [len] at hI5
++  rw [n64] at hI6 hr
++  have t20 : (p + Bytes.toB256 [32]).toNat = p.toNat + 32 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [32]).toNat = 32 by decide]; omega
++  rw [t20] at hI8 hw
++  rw [hI8, Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI6,
++    show (32 : Nat) = (Bytes.toB256 [100] + p).toBytes.length from rfl, Bytes.sliceD_writeAt,
++    B256.toB256_toBytes] at hr
++  subst r
++  simp only [List.set_cons_zero, List.set_cons_succ, Fin.isValue, Fin.val_one, Fin.val_zero,
++    Fin.val_two] at c196
++  have lenAt : Bytes.toB256 (I8.sliceD p.toNat 32 0) = 0x44 := by
++    rw [hI8, Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI6,
++      Bytes.sliceD_writeAt_after _ _ _ _ _ (by rw [B256.length_toBytes]; omega), hI5,
++      show (32 : Nat) = (0x44 : B256).toBytes.length from rfl, Bytes.sliceD_writeAt,
++      B256.toB256_toBytes]
++  obtain ⟨M10, I10, _, rfl, r10, w10, s10, facts⟩ := copy_returned project r9 w9 lenAt c196
++  have t100 : (Bytes.toB256 [100] + p).toNat = p.toNat + 100 := by
++    simp only [B256.toNat_add, Nat.lo_eq, show (Bytes.toB256 [100]).toNat = 100 by decide]; omega
++  obtain ⟨win, below⟩ := facts (by omega) (by omega)
++  obtain ⟨_, run⟩ := rpw_dest o3
++  inv_y; inv_y
++  obtain ⟨M11, r', _, hr', r11, w11, s11, run⟩ := rpw_mload_img project r10 w10 run
++  have fp : I10.sliceD 64 32 0 = (Bytes.toB256 [100] + p).toBytes := by
++    rw [sliceD_ext (fun k hk => below _ (by omega)), hI8,
++      Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), hI6,
++      show (32 : Nat) = (Bytes.toB256 [100] + p).toBytes.length from rfl, Bytes.sliceD_writeAt]
++  rw [n64, fp, B256.toB256_toBytes] at hr'
++  subst r'
++  repeat inv_y
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d2, call, run⟩ := rpw_next run
++  obtain ⟨flag, post⟩ := ri_call_post fork (project call)
++  rw [St.self post.stack rfl] at run
++  repeat inv_y
++  sm
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  repeat inv_y
++  by_cases hf : flag = 0
++  · exfalso
++    subst hf
++    rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++    · unfold t_37c8_c190 at run
++      repeat inv_d
++      obtain ⟨_, D4, run, o4⟩ := rpw_callRet (g := t_37ed_c197) rfl run
++      unfold t_37ed_c197 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      repeat inv_d
++      obtain ⟨_, D5, run, o5⟩ := rpw_callRet (g := t_3807_c198) rfl run
++      exact verify198_dead project rfl run
++    · unfold t_37e8_c190 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      repeat inv_d
++      unfold t_37ed_c190 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      repeat inv_d
++      obtain ⟨_, D5, run, o5⟩ := rpw_callRet (g := t_3807_c198) rfl run
++      exact verify198_dead project rfl run
++  obtain ⟨hmem, -⟩ := post.settled hf
++  have hrd := hrep call
++  have n0 : (Bytes.toB256 []).toNat = 0 := by decide
++  have inv0 : PtrInv d2.memory (Bytes.toB256 [100] + p) := by
++    rw [hmem, n0, List.take_zero]
++    have h0 : PtrInv M11 (Bytes.toB256 [100] + p) := ⟨I10, r11, w11, fp⟩
++    exact (h0.extends' _).write _ _ (Or.inl (by omega))
++  have n4 := n4'
++  have n32 := n32'
++  have n36 := n36'
++  have n68 := n68'
++  have n100 := n100'
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_37c8_c190 at run
++    repeat inv_z
++    obtain ⟨_, _, _, hml, inv, run⟩ := rpw_mload_ptr project inv0 run
++    rw [hml n64] at run
++    repeat inv_z
++    sm
++    obtain ⟨_, _, inv1, run⟩ := rpw_mstore_fp project inv (by simp only [n64]) run
++    have bq := newfp_bound p (Nat.toB256 d2.returnData.length)
++      (by rw [B256.toNat_toB256_of_lt (by omega)]; exact hrd) hi
++    have hq1 := bq.1
++    have hq2 := bq.2
++    repeat inv_z
++    obtain ⟨_, _, inv2, run⟩ := rpw_mstore_ptr project inv1 (Or.inl (by omega)) run
++    have t32 : (Bytes.toB256 [100] + p + Bytes.toB256 [32]).toNat = p.toNat + 132 := by
++      simp only [B256.toNat_add, Nat.lo_eq, n100, n32]; omega
++    repeat inv_z
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨fit, _, rfl⟩ := ri_returndatacopy (project step)
++    have inv3 := PtrInv.write inv2 ((Bytes.toB256 [100] + p + Bytes.toB256 [32]).toNat)
++      (List.sliceD d2.returnData (Bytes.toB256 []).toNat (Nat.toB256 (List.length d2.returnData)).toNat 0)
++      (Or.inl (by rw [t32]; omega))
++    repeat inv_z
++    obtain ⟨_, D4, run, o4⟩ := rpw_callRet (g := t_37ed_c197) rfl run
++    unfold t_37ed_c197 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    repeat inv_z
++    obtain ⟨_, D5, run, o5⟩ := rpw_callRet (g := t_3807_c198) rfl run
++    live198 (
++      obtain ⟨_, run⟩ := rpw_dest o5
++      sm
++      repeat inv_z
++      obtain ⟨_, rfl⟩ := rpw_ret run
++      obtain ⟨_, run⟩ := rpw_dest o4
++      repeat inv_z
++      obtain ⟨_, rfl⟩ := rpw_ret run
++      tail2)
++  · have bq : 96 ≤ (Bytes.toB256 [100] + p).toNat ∧ (Bytes.toB256 [100] + p).toNat ≤ p.toNat + 2 ^ 201 := by
++      constructor <;> omega
++    have hq1 := bq.1
++    have hq2 := bq.2
++    have inv3 := inv0
++    unfold t_37e8_c190 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    repeat inv_z
++    unfold t_37ed_c190 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    repeat inv_z
++    obtain ⟨_, D5, run, o5⟩ := rpw_callRet (g := t_3807_c198) rfl run
++    live198 (
++      obtain ⟨_, run⟩ := rpw_dest o5
++      sm
++      repeat inv_z
++      obtain ⟨_, _, entry, run⟩ := rpw_jump run
++      rw [show cert.prog[57]? = some t_35c5_c57 from rfl] at entry
++      cases entry
++      unfold t_35c5_c57 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      repeat inv_z
++      obtain ⟨_, rfl⟩ := rpw_ret run
++      tail2)
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+-- 
+2.43.0
+
