@@ -4,6 +4,8 @@ import Blanc.Lift.BrainChain.Executor.Marks
 import Blanc.Lift.BrainChain.Board.Transfer
 import Blanc.Lift.BrainChain.Board.Finalize
 import Blanc.Lift.BrainChain.Board.PaySettle
+import Blanc.Lift.BrainChain.Board.FinalizePay
+import Blanc.Lift.BrainChain.Board.FinalizeRuled
 
 /-!
 # Axioms behind every headline theorem
@@ -45,3 +47,6 @@ import Blanc.Lift.BrainChain.Board.PaySettle
 #print axioms Blanc.Lift.BrainChain.Board.finalize_refunds_poster
 #print axioms Blanc.Lift.BrainChain.Board.safeTransfer_returned
 #print axioms Blanc.Lift.BrainChain.Board.settle_pay
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_graded
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_disputed
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_ruled

@@ -125,16 +125,38 @@ MUTANTS = [
     ("payment walk without the release call", "Board/PaySettle.lean",
      "    (∃ f, T.f = .next (.exec .call) f) → ReleaseCall T.d ∨ ∃ w : B256,",
      "    (∃ f, T.f = .next (.exec .call) f) → ∃ w : B256,"),
+    ("accepted flag read from byte 24", "Board/FinalizePay.lean",
+     "(Bytes.toB256 [1, 0]).bexp (Bytes.toB256 [25]))", "(Bytes.toB256 [1, 0]).bexp (Bytes.toB256 [24]))"),
+    ("refund when the flag is set", "Board/FinalizePay.lean",
+     "  (pay = 0 ∧ TransferAt d tokenWord (addrMask &&& d.getStorVal sevm.currentTarget base)",
+     "  (pay ≠ 0 ∧ TransferAt d tokenWord (addrMask &&& d.getStorVal sevm.currentTarget base)"),
+    ("payment without the flag", "Board/FinalizePay.lean",
+     "  (pay ≠ 0 ∧ ∃ w : B256,\n    TransferAt d tokenWord (addrMask &&& d.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]))",
+     "  (∃ w : B256,\n    TransferAt d tokenWord (addrMask &&& d.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]))"),
+    ("graded walk run on a disputed task", "Board/FinalizePay.lean",
+     "theorem finalize_pays_graded {R N : Exec.Deriv}\n    (pc : R.pc = 0) (onCode : R.sevm.code = code)\n    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)\n    (selector : Sevm.selector R.sevm = finalizeSelector)\n    (fork : CoveredFork R.sevm.benvStat.fork)\n    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)\n    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget\n        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4)",
+     "theorem finalize_pays_graded {R N : Exec.Deriv}\n    (pc : R.pc = 0) (onCode : R.sevm.code = code)\n    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)\n    (selector : Sevm.selector R.sevm = finalizeSelector)\n    (fork : CoveredFork R.sevm.benvStat.fork)\n    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)\n    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget\n        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5)"),
+    ("ruling flag read from byte 19", "Board/FinalizeRuled.lean",
+     "Bytes.toB256 [255] &&& (w / Bytes.toB256 [1] <<< (Bytes.toB256 [144]).toNat)",
+     "Bytes.toB256 [255] &&& (w / Bytes.toB256 [1] <<< (Bytes.toB256 [152]).toNat)"),
+    ("ruled walk run on an appealed task", "Board/FinalizeRuled.lean",
+     "    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget\n        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8)",
+     "    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget\n        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)"),
+    ("ruling read from mapping slot 12", "Board/FinalizeRuled.lean",
+     "(ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)))",
+     "(ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 12)))"),
+    ("ruled walk without its slot premise", "Board/FinalizeRuled.lean",
+     "    (apart11 : mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0)\n", ""),
 ]
 
 
 def main() -> int:
-    first = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    last = int(sys.argv[2]) if len(sys.argv) > 2 else len(MUTANTS)
+    lo = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    hi = int(sys.argv[2]) if len(sys.argv) > 2 else len(MUTANTS)
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         for i, (name, rel, old, new) in enumerate(MUTANTS, 1):
-            if not first <= i <= last:
+            if not lo <= i <= hi:
                 continue
             source = pathlib.Path(BASE, rel).read_text()
             if source.count(old) != 1:
@@ -150,7 +172,7 @@ def main() -> int:
             else:
                 first = next((l for l in run.stdout.splitlines() if "error" in l), "error")
                 print(f"S{i:02d} {name}: rejected ({first.split(': error: ')[-1][:70]})")
-    ran = min(last, len(MUTANTS)) - first + 1
+    ran = min(hi, len(MUTANTS)) - lo + 1
     print(f"{ran - failed} of {ran} statement mutants rejected")
     return 1 if failed else 0
 
