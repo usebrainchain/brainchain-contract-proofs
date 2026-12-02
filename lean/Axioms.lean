@@ -6,6 +6,7 @@ import Blanc.Lift.BrainChain.Board.Finalize
 import Blanc.Lift.BrainChain.Board.PaySettle
 import Blanc.Lift.BrainChain.Board.FinalizePay
 import Blanc.Lift.BrainChain.Board.FinalizeRuled
+import Blanc.Lift.BrainChain.Board.FinalizeAppealed
 
 /-!
 # Axioms behind every headline theorem
@@ -50,3 +51,5 @@ import Blanc.Lift.BrainChain.Board.FinalizeRuled
 #print axioms Blanc.Lift.BrainChain.Board.finalize_pays_graded
 #print axioms Blanc.Lift.BrainChain.Board.finalize_pays_disputed
 #print axioms Blanc.Lift.BrainChain.Board.finalize_pays_ruled
+#print axioms Blanc.Lift.BrainChain.Board.bond114_call
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_appealed
