@@ -1,0 +1,189 @@
+{
+  "format": 2,
+  "name": "brainchain-board-ruling-log",
+  "contract": {
+    "chainId": 274663,
+    "address": "0xf72857aABB25Fe1393b57d2356A090A7000ED13e",
+    "block": 6296,
+    "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+    "codeBytes": 17313
+  },
+  "model": {
+    "repo": "https://github.com/skbaek/blanc.git",
+    "base": "bdb298483ac6cf82e70732df378aa8b443f7ec1c",
+    "patches": [
+      {
+        "sha256": "e3e5f57814b58a96b075d4a7963dee4a4851d5906ac5b1bd56316f21b62efb1c",
+        "bytes": 877,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0001-lift-skip-jumpdest-bytes-in-the-cbor-trailer-when-sc.patch"
+      },
+      {
+        "sha256": "bd07117764b889d5417d2d83c99def5c80267560d2538eb7c40c063a2ef41a75",
+        "bytes": 1704711,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0002-lift-register-the-guardian-gate-and-task-board-runti.patch"
+      },
+      {
+        "sha256": "9761d8c6c8685028112e163d8d1cde5cda5be261f2565c742b39736155a6ca06",
+        "bytes": 62575,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0003-brainchain-who-can-pause-the-task-board-through-the.patch"
+      },
+      {
+        "sha256": "b2b8f8a133286da54c98cb1fe0d22fd3509fa56b23beb6954c514264168269dc",
+        "bytes": 869997,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0004-lift-register-the-decision-executor-runtime-of-brain.patch"
+      },
+      {
+        "sha256": "e0bc6bcd1e52bcbfb82340db32f0f8174fefa15f934b3569efaa9aa8a3e27d2f",
+        "bytes": 66131,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0005-brainchain-who-can-veto-or-clear-a-veto-at-the-execu.patch"
+      },
+      {
+        "sha256": "30feab8bcd06dc86fc76097abfdc2049efb87466caf2405da04f198e05018aff",
+        "bytes": 17653,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0006-brainchain-execute-marks-the-change-executed-before-.patch"
+      },
+      {
+        "sha256": "1e5e927627457f614adaca17386ca8c4189439a1d0134c4473c0f527cc508c39",
+        "bytes": 27270,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0007-brainchain-the-safe-transfer-helper-makes-a-token-tr.patch"
+      },
+      {
+        "sha256": "bd685fb816f81947439d7db44ce569f1bb4ee9ab4ba28e0673f4bf2156e4a336",
+        "bytes": 54059,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0008-brainchain-a-task-finalized-after-its-deadline-refun.patch"
+      },
+      {
+        "sha256": "4e57e4005ca0b0d4cac5661f7f39ad613c4b651fddf33952f68d9d3d1965eff8",
+        "bytes": 16088,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0009-brainchain-the-safe-transfer-helper-returns-with-a-b.patch"
+      },
+      {
+        "sha256": "5868f545c2492e82b77fd1484c4d0ac616fe39972f9f165b3b6961a978035aaa",
+        "bytes": 21413,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0010-brainchain-a-settled-task-with-payment-reaches-the-f.patch"
+      },
+      {
+        "sha256": "9cffff22779855230085d96081bbc6ef6622da98c630e2652fdcd319e30bc291",
+        "bytes": 24422,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0011-brainchain-a-graded-or-disputed-task-settles-to-a-re.patch"
+      },
+      {
+        "sha256": "42d1f483b3bf6d47414901852ca5aee43ba0acc0bd5494107db4b3d86c3eeb68",
+        "bytes": 27449,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0012-brainchain-a-ruled-task-settles-to-a-refund-or-a-pay.patch"
+      },
+      {
+        "sha256": "1ab79254d28192f4446393242ccbfc79deafbff2432e57a5a3dd0c0444de1c82",
+        "bytes": 35737,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0013-brainchain-an-appealed-task-pays-its-bond-to-the-ap.patch"
+      },
+      {
+        "sha256": "75b9e89f5dbfa6d96104dbec3f9bba45bccdd262ca7e3d51544bd7e2638b4076",
+        "bytes": 24483,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/f655495fa693b4e63f7e2af459e2639953679566/lean/patches/0014-brainchain-every-status-of-a-task-from-1-to-9-pays-o.patch"
+      },
+      {
+        "sha256": "f6daa6ac0521836db472615de4d37a98cc67631c06a4489a620465473488644c",
+        "bytes": 28679,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/681e4ab27b5a98b2717b74effa0c16d07c66e974/lean/patches/0015-brainchain-the-board-s-ruling-check-only-reads-and-w.patch"
+      },
+      {
+        "sha256": "a2430f284ce0413d8f2b72a4873e8f26ff3684462b133f932e657a903f11c546",
+        "bytes": 29712,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/681e4ab27b5a98b2717b74effa0c16d07c66e974/lean/patches/0016-brainchain-a-ruling-settles-the-task-only-by-its-fla.patch"
+      },
+      {
+        "sha256": "95282d452c2d6435e8ab5df25e507702620f885e5e0a88f4d15e0440231ad25e",
+        "bytes": 28185,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/681e4ab27b5a98b2717b74effa0c16d07c66e974/lean/patches/0017-brainchain-an-appealed-ruling-pays-the-bond-and-sett.patch"
+      },
+      {
+        "sha256": "7d16af97d2f1c67ae07a5d4c7b0ec4b32cf6bccdeeb6470165972fdee6947f9b",
+        "bytes": 72900,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/0e6e27daddb6a7a7997dfaf5365b70471583808b/lean/patches/0018-brainchain-a-ruling-pays-only-as-the-DecisionLog-s-r.patch"
+      },
+      {
+        "sha256": "68996a3e94f6385b33b8af7db355c45aa29da9dbaaf3210f917eb7a9d82f79aa",
+        "bytes": 22128,
+        "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/0e6e27daddb6a7a7997dfaf5365b70471583808b/lean/patches/0019-brainchain-an-appealed-ruling-pays-only-as-the-Decis.patch"
+      }
+    ],
+    "head": "0cfa8e9aabce83ea13df1ab313d22e687d64b927",
+    "tree": "93aead88e4c8949a6adf547b19646ab2309ba9bb",
+    "library": "Blanc",
+    "code": "Blanc.Lift.BrainChain.Board.code",
+    "modules": [
+      "Blanc.Lift.BrainChain.Gate.Cert",
+      "Blanc.Lift.BrainChain.Gate.Check",
+      "Blanc.Lift.BrainChain.Gate.Jumps",
+      "Blanc.Lift.BrainChain.GateWs.Ann",
+      "Blanc.Lift.BrainChain.GateWs.Check0",
+      "Blanc.Lift.BrainChain.GateWs.Check",
+      "Blanc.Lift.BrainChain.Board.Cert",
+      "Blanc.Lift.BrainChain.Board.CheckTries",
+      "Blanc.Lift.BrainChain.Board.CheckPart0",
+      "Blanc.Lift.BrainChain.Board.CheckPart1",
+      "Blanc.Lift.BrainChain.Board.CheckPart2",
+      "Blanc.Lift.BrainChain.Board.CheckPart3",
+      "Blanc.Lift.BrainChain.Board.Check",
+      "Blanc.Lift.BrainChain.Board.Jumps",
+      "Blanc.Lift.BrainChain.BoardWs.Ann",
+      "Blanc.Lift.BrainChain.BoardWs.Check0",
+      "Blanc.Lift.BrainChain.BoardWs.Check1",
+      "Blanc.Lift.BrainChain.BoardWs.Check2",
+      "Blanc.Lift.BrainChain.BoardWs.Check3",
+      "Blanc.Lift.BrainChain.BoardWs.Check",
+      "Blanc.Lift.BrainChain.Walk",
+      "Blanc.Lift.BrainChain.Gate.Guards",
+      "Blanc.Lift.BrainChain.Gate.Writes",
+      "Blanc.Lift.BrainChain.Board.Guards",
+      "Blanc.Lift.BrainChain.Board.Writes",
+      "Blanc.Lift.BrainChain.Executor.Cert",
+      "Blanc.Lift.BrainChain.Executor.CheckTries",
+      "Blanc.Lift.BrainChain.Executor.CheckPart0",
+      "Blanc.Lift.BrainChain.Executor.CheckPart1",
+      "Blanc.Lift.BrainChain.Executor.CheckPart2",
+      "Blanc.Lift.BrainChain.Executor.CheckPart3",
+      "Blanc.Lift.BrainChain.Executor.Check",
+      "Blanc.Lift.BrainChain.Executor.Jumps",
+      "Blanc.Lift.BrainChain.Query",
+      "Blanc.Lift.BrainChain.Executor.Guards",
+      "Blanc.Lift.BrainChain.Executor.Execute",
+      "Blanc.Lift.BrainChain.ReachKit",
+      "Blanc.Lift.BrainChain.Executor.Marks",
+      "Blanc.Lift.BrainChain.Board.Transfer",
+      "Blanc.Lift.BrainChain.Board.Settle",
+      "Blanc.Lift.BrainChain.Board.Finalize",
+      "Blanc.Lift.BrainChain.Board.Pay",
+      "Blanc.Lift.BrainChain.Board.PaySettle",
+      "Blanc.Lift.BrainChain.Board.FinalizePay",
+      "Blanc.Lift.BrainChain.Board.FinalizeRuled",
+      "Blanc.Lift.BrainChain.Board.Bond",
+      "Blanc.Lift.BrainChain.Board.FinalizeAppealed",
+      "Blanc.Lift.BrainChain.Board.FinalizeSettled",
+      "Blanc.Lift.BrainChain.Board.FinalizeAll",
+      "Blanc.Lift.BrainChain.Board.Ruling",
+      "Blanc.Lift.BrainChain.Board.RuleWalk",
+      "Blanc.Lift.BrainChain.Board.RulePays",
+      "Blanc.Lift.BrainChain.Board.AppealWalk",
+      "Blanc.Lift.BrainChain.Board.AppealPays",
+      "Blanc.Lift.BrainChain.Board.MemFacts",
+      "Blanc.Lift.BrainChain.Board.MemStore",
+      "Blanc.Lift.BrainChain.Board.RecordDecode",
+      "Blanc.Lift.BrainChain.Board.MemLemmas",
+      "Blanc.Lift.BrainChain.Board.TailLog",
+      "Blanc.Lift.BrainChain.Board.RulingLog",
+      "Blanc.Lift.BrainChain.Board.RulePaysLog",
+      "Blanc.Lift.BrainChain.Board.AppealLog"
+    ]
+  },
+  "challenge": {
+    "sha256": "5e687c46b5e69cc34d2008248c1a3c0810a9914fe90628d54e31297ae1f55a0f",
+    "bytes": 5303
+  },
+  "reference": {
+    "decl": "BrainChainKit.BoardRulingLog.rule_pays_on_ruling_by_log",
+    "sha256": "f0d4fd445565389ebb5adb6511d629d56ef7a385d471cddcc4ea2c7bb323031f",
+    "bytes": 182
+  }
+}
