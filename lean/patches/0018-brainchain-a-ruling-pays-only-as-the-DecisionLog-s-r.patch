@@ -1,0 +1,1707 @@
+From d1061f1b314638e790cc5e1362a0026bfaf46a3e Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Thu, 3 Dec 2026 22:10:00 +0000
+Subject: [PATCH 1/2] brainchain: a ruling pays only as the DecisionLog's
+ record for the task says
+
+The board's ruling check reads the DecisionLog three times. The replies are now carried through the check's decode, so the ruling flag is stated as a function of the record the log returned: the confidence word against the task's threshold, then the answer word. The run made three successful static calls to the log, with their calldata: the owner read (whose reply is the caller), the record for the decision id, and the confirmation read (whose reply is the decision id).
+---
+ Blanc/Lift/BrainChain/Board/MemFacts.lean     | 215 +++++++++
+ Blanc/Lift/BrainChain/Board/MemLemmas.lean    | 185 ++++++++
+ Blanc/Lift/BrainChain/Board/MemStore.lean     |  51 +++
+ Blanc/Lift/BrainChain/Board/RecordDecode.lean | 180 ++++++++
+ Blanc/Lift/BrainChain/Board/RulePaysLog.lean  | 429 ++++++++++++++++++
+ Blanc/Lift/BrainChain/Board/RulingLog.lean    | 292 ++++++++++++
+ Blanc/Lift/BrainChain/Board/TailLog.lean      | 286 ++++++++++++
+ 7 files changed, 1638 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/MemFacts.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/MemLemmas.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/MemStore.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/RecordDecode.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/RulePaysLog.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/RulingLog.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/TailLog.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/MemFacts.lean b/Blanc/Lift/BrainChain/Board/MemFacts.lean
+new file mode 100644
+index 0000000..a7fb9d1
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/MemFacts.lean
+@@ -0,0 +1,215 @@
++import Blanc.Lift.BrainChain.Board.Ruling
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- A fact about a memory image: the bytes `bs` sit at offset `addr`. -/
++structure MFact where
++  addr : Nat
++  bs : Bytes
++  /-- the fact is claimed only when `g` holds (a reply long enough to contain the bytes) -/
++  g : Prop
++
++/-- No fact in `L` overlaps the window `[a, a + n)`. -/
++def MDisj (L : List MFact) (a n : Nat) : Prop :=
++  ∀ f ∈ L, f.addr + f.bs.length ≤ a ∨ a + n ≤ f.addr
++
++/-- The memory `M` is an image whose word at `0x40` is `p` (the free pointer), and every fact of `L`
++holds of the image; facts live above the scratch area. -/
++def PtrInvF (M : Mem) (p : B256) (L : List MFact) : Prop :=
++  ∃ I : Bytes, Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧
++    ∀ f ∈ L, 96 ≤ f.addr ∧ (f.g → I.sliceD f.addr f.bs.length 0 = f.bs)
++
++theorem PtrInvF.toPtrInv {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) : PtrInv M p := by
++  obtain ⟨I, r, w, e, -⟩ := h
++  exact ⟨I, r, w, e⟩
++
++theorem PtrInv.toF {M : Mem} {p : B256} (h : PtrInv M p) : PtrInvF M p [] := by
++  obtain ⟨I, r, w, e⟩ := h
++  exact ⟨I, r, w, e, by simp⟩
++
++theorem PtrInvF.mono {M : Mem} {p : B256} {L L' : List MFact} (h : PtrInvF M p L)
++    (s : ∀ f ∈ L', f ∈ L) : PtrInvF M p L'  := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  exact ⟨I, r, w, e, fun f hf => F f (s f hf)⟩
++
++theorem PtrInvF.extend {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) (i n : Nat) :
++    PtrInvF (M.read i n).2 p L := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  exact ⟨I, r.extend _ _, Mem.Wf.extend w _ _, e, F⟩
++
++theorem PtrInvF.extends' {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L)
++    (pairs : List (Nat × Nat)) : PtrInvF (M.extends pairs) p L := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  exact ⟨I, r.extends pairs, Mem.Wf.extends pairs w, e, F⟩
++
++theorem PtrInvF.write {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) (a : Nat) (xs : Bytes)
++    (ha : (96 ≤ a ∧ MDisj L a xs.length) ∨ a + xs.length ≤ 64) : PtrInvF (M.write a xs) p L := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  refine ⟨Bytes.writeAt I a xs, r.write w a xs, Mem.Wf.write w a xs, ?_, ?_⟩
++  · rcases ha with ha | ha
++    · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), e]
++    · rw [Bytes.sliceD_writeAt_after _ _ _ _ _ (by omega), e]
++  · intro f hf
++    obtain ⟨h96, hI⟩ := F f hf
++    refine ⟨h96, fun hg => ?_⟩
++    rcases ha with ⟨-, hd⟩ | ha
++    · rw [sliceD_writeAt_out (by simpa [or_comm] using hd f hf)]
++      exact hI hg
++    · rw [sliceD_writeAt_out (Or.inr (by omega))]
++      exact hI hg
++
++theorem PtrInvF.write_fp {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) (v : B256) :
++    PtrInvF (M.write 64 v.toBytes) v L := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  refine ⟨Bytes.writeAt I 64 v.toBytes, r.write w 64 v.toBytes, Mem.Wf.write w 64 v.toBytes, ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_inside _ _ _ _ _ (by omega) (by rw [B256.length_toBytes])]
++    rw [Nat.sub_self]
++    exact Bytes.sliceD_zero_length (B256.length_toBytes _)
++  · intro f hf
++    obtain ⟨h96, hI⟩ := F f hf
++    refine ⟨h96, fun hg => ?_⟩
++    rw [sliceD_writeAt_out (Or.inr (by rw [B256.length_toBytes]; omega))]
++    exact hI hg
++
++
++theorem PtrInvF.hide {M : Mem} {v : B256} {L : List MFact} (h : PtrInvF M v L) :
++    ∃ q, PtrInvF M q L ∧ q = v := ⟨v, h, rfl⟩
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {fs : List SFunc} {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {p : B256} {L : List MFact}
++  {f : SFunc} {K : List SFunc} {T : Conf} {o : Outcome} {S : List B256}
++
++include project in
++theorem rpw_mload_ptrF {a : B256} (h : PtrInvF M p L)
++    (run : SFunc.RunP P fs sevm (St b (a :: S) M G) (.next (.reg .mload) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), (a.toNat = 64 → w = p) ∧
++      (∀ x ∈ L, x.addr = a.toNat → x.bs.length = 32 → x.g → w = Bytes.toB256 x.bs) ∧ PtrInvF M' p L ∧
++      SFunc.RunP P fs sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨I, r, wf, e, F⟩ := h
++  obtain ⟨M', w, G', hw, r', wf', _, run⟩ := rpw_mload_img project r wf run
++  refine ⟨M', w, G', fun h64 => ?_, fun x hx ha hl hg => ?_, ⟨I, r', wf', e, F⟩, run⟩
++  · rw [hw, h64, e, B256.toB256_toBytes]
++  · rw [hw, ← ha, ← hl, (F x hx).2 hg]
++
++include project in
++theorem rpw_mstore_ptrF {a v : B256} (h : PtrInvF M p L)
++    (ha : (96 ≤ a.toNat ∧ MDisj L a.toNat 32) ∨ a.toNat + 32 ≤ 64)
++    (run : SFunc.RunP P fs sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), PtrInvF M' p L ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  refine ⟨_, _, ?_, run⟩
++  have := h.write a.toNat v.toBytes (by rwa [B256.length_toBytes])
++  exact this
++
++include project in
++theorem rpw_mstore_fpF {a v : B256} (h : PtrInvF M p L) (ha : a.toNat = 64)
++    (run : SFunc.RunP P fs sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), PtrInvF M' v L ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  refine ⟨_, _, ?_, run⟩
++  rw [ha]
++  exact h.write_fp v
++
++include project in
++theorem rr_mload_ptrF {a : B256} (h : PtrInvF M p L)
++    (run : Reach P fs sevm ⟨St b (a :: S) M G, .next (.reg .mload) f, K⟩ T) (hT : AtExec T) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), (a.toNat = 64 → w = p) ∧
++      (∀ x ∈ L, x.addr = a.toNat → x.bs.length = 32 → x.g → w = Bytes.toB256 x.bs) ∧ PtrInvF M' p L ∧
++      Reach P fs sevm ⟨St b (w :: S) M' G', f, K⟩ T := by
++  obtain ⟨I, r, wf, e, F⟩ := h
++  obtain ⟨M', w, G', hw, r', wf', _, run⟩ := rr_mload_img project r wf run hT
++  refine ⟨M', w, G', fun h64 => ?_, fun x hx ha hl hg => ?_, ⟨I, r', wf', e, F⟩, run⟩
++  · rw [hw, h64, e, B256.toB256_toBytes]
++  · rw [hw, ← ha, ← hl, (F x hx).2 hg]
++
++
++include project in
++theorem rpw_keccak_ptrF {i sz : B256} {f : SFunc} {o : Outcome} (h : PtrInvF M p L)
++    (run : SFunc.RunP P cert.prog sevm (St b (i :: sz :: S) M G) (.next (.reg .keccak256) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), PtrInvF M' p L ∧
++      SFunc.RunP P cert.prog sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  exact ⟨_, _, _, h.extend _ _, run⟩
++
++end Walk
++
++set_option hygiene false in
++macro "fdisj" : tactic => `(tactic| first
++  | ((try simp only [MDisj, List.mem_cons, List.mem_nil_iff, or_false, forall_eq_or_imp, forall_eq,
++        List.not_mem_nil, IsEmpty.forall_iff, implies_true, and_true, true_and,
++        B256.length_toBytes, List.length_append, List.length_cons, List.length_nil, List.length_take,
++        sliceD_len, B256.toNat_add, Nat.lo_eq, B256.toNat_sub, n4, n32, n36, n64, n100, n68, n96, n128,
++        n160, n192, n224, n0]) <;> omega)
++  | (try simp only [B256.toNat_add, Nat.lo_eq, B256.toNat_sub, n4, n32, n36, n64, n100, n68, n96,
++        n128, n160, n192, n224, n0, List.length_take]
++     first
++     | (refine ⟨by omega, fun f hf => ?_⟩
++        have h := hL f hf
++        omega)
++     | (intro f hf
++        have h := hL f hf
++        omega)))
++
++set_option hygiene false in
++macro "fms2" : tactic => `(tactic| (
++  have key := rpw_mstore_ptrF project inv (Or.inl ?_) run
++  on_goal 2 => fdisj
++  obtain ⟨_, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "fmsl" : tactic => `(tactic| (
++  have key := rpw_mstore_ptrF project inv (Or.inr ?_) run
++  on_goal 2 =>
++    try simp only [B256.toNat_add, Nat.lo_eq, n0, n32]
++    omega
++  obtain ⟨_, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "fml2" : tactic => `(tactic| (
++  have key := rpw_mload_ptrF project inv run
++  obtain ⟨_, _, _, _, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "fmsfp" : tactic => `(tactic| (
++  have key := rpw_mstore_fpF project inv ?_ run
++  on_goal 2 => simp only [n64]
++  obtain ⟨_, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "fml40" : tactic => `(tactic| (
++  have key := rpw_mload_ptrF project inv run
++  obtain ⟨_, _, _, hml, _, inv, run⟩ := key
++  rw [hml n64] at run))
++
++set_option hygiene false in
++macro "fmm" : tactic => `(tactic| first | inv_y | fmsfp | fms2 | fmsl)
++
++set_option hygiene false in
++macro "fmml" : tactic => `(tactic| first | inv_y | fmsfp | fms2 | fmsl | fml2)
++
++set_option hygiene false in
++macro "fkk" : tactic => `(tactic| (
++  have key := rpw_keccak_ptrF project inv run
++  obtain ⟨_, _, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "fmc" : tactic => `(tactic| first | inv_c | fmsfp | fms2 | fmsl | fkk)
++
++set_option hygiene false in
++macro "fmlc " pe:term:max n:term:max l:term:max o:term:max : tactic => `(tactic| (
++  have key := rpw_mload_ptrF project
++    ((inv.extends' _).write ($pe).toNat (List.take (Bytes.toB256 [$n]).toNat $o)
++      (Or.inl ⟨$l, ?_⟩)) run
++  on_goal 2 => fdisj
++  obtain ⟨_, _, _, hml, _, inv, run⟩ := key
++  rw [hml n64] at run))
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/MemLemmas.lean b/Blanc/Lift/BrainChain/Board/MemLemmas.lean
+new file mode 100644
+index 0000000..c4bbffb
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/MemLemmas.lean
+@@ -0,0 +1,185 @@
++import Blanc.Lift.BrainChain.Board.RecordDecode
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++theorem sliceD_sliceD' (xs : Bytes) {a n b m : Nat} (h : b + m ≤ n) :
++    (xs.sliceD a n 0).sliceD b m 0 = xs.sliceD (a + b) m 0 := by
++  rw [List.sliceD_eq_map (xs.sliceD a n 0) 0 m b, List.sliceD_eq_map xs 0 m (a + b)]
++  apply List.map_congr_left
++  intro j hj
++  have hj' : j < m := List.mem_range.mp hj
++  rw [Bytes.getD_sliceD_of_lt _ _ _ _ (by omega), Nat.add_assoc]
++
++theorem PtrInvF.read_fact {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) {x : MFact}
++    (hx : x ∈ L) (hg : x.g) {n : Nat} (hn : n ≤ x.bs.length) : (M.read x.addr n).1 = x.bs.take n := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  have hI := (F x hx).2 hg
++  rw [Mem.Reads.read r x.addr n]
++  have := sliceD_sliceD' I (a := x.addr) (n := x.bs.length) (b := 0) (m := n) (by omega)
++  rw [hI, Nat.add_zero] at this
++  rw [← this]
++  unfold List.sliceD
++  rw [List.drop_zero, List.takeD_eq_take _ hn]
++
++theorem PtrInvF.sub_fact {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) {x : MFact}
++    (hx : x ∈ L) (k n : Nat) :
++    PtrInvF M p (⟨x.addr + k, x.bs.sliceD k n 0, x.g ∧ k + n ≤ x.bs.length⟩ :: L) := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  refine ⟨I, r, w, e, ?_⟩
++  intro f hf
++  rcases List.mem_cons.mp hf with rfl | hf
++  · obtain ⟨h96, hI⟩ := F x hx
++    refine ⟨by show 96 ≤ x.addr + k; omega, fun hg => ?_⟩
++    show I.sliceD (x.addr + k) (x.bs.sliceD k n 0).length 0 = x.bs.sliceD k n 0
++    rw [sliceD_len, ← hI hg.1, sliceD_sliceD' I hg.2]
++  · exact F f hf
++
++theorem PtrInvF.write_reply {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) (a : Nat)
++    (out : Bytes) (n : Nat) (ha : 96 ≤ a ∧ MDisj L a (out.take n).length) :
++    PtrInvF (M.write a (out.take n)) p (⟨a, out.take n, True⟩ :: L) := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  refine ⟨Bytes.writeAt I a (out.take n), r.write w a _, Mem.Wf.write w a _, ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), e]
++  · intro f hf
++    rcases List.mem_cons.mp hf with rfl | hf
++    · refine ⟨ha.1, fun _ => ?_⟩
++      have := Bytes.sliceD_writeAt I (out.take n) a
++      exact this
++    · obtain ⟨h96, hI⟩ := F f hf
++      refine ⟨h96, fun hg => ?_⟩
++      rw [sliceD_writeAt_out (by simpa [or_comm] using ha.2 f hf)]
++      exact hI hg
++
++theorem PtrInvF.fact_congr {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) {x : MFact}
++    (hx : x ∈ L) (bs' : Bytes) (hb : x.g → x.bs = bs') :
++    PtrInvF M p (⟨x.addr, bs', x.g⟩ :: L) := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  refine ⟨I, r, w, e, ?_⟩
++  intro f hf
++  rcases List.mem_cons.mp hf with rfl | hf
++  · obtain ⟨h96, hI⟩ := F x hx
++    refine ⟨h96, fun hg => ?_⟩
++    show I.sliceD x.addr bs'.length 0 = bs'
++    have := hb hg
++    subst this
++    exact hI hg
++  · exact F f hf
++
++theorem sliceD_take_of_le (xs : Bytes) {k n m : Nat} (h : k + n ≤ m) :
++    (xs.take m).sliceD k n 0 = xs.sliceD k n 0 := by
++  apply sliceD_ext
++  intro j hj
++  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_take]
++  split
++  · rfl
++  · exfalso
++    omega
++
++theorem PtrInvF.append_fact {M : Mem} {p : B256} {L : List MFact} {a : Nat} {Y : Bytes}
++    (h : PtrInvF M p (⟨a, Y, True⟩ :: L)) (v : B256) (hd : MDisj L (a + Y.length) 32) :
++    PtrInvF (M.write (a + Y.length) v.toBytes) p (⟨a, Y ++ v.toBytes, True⟩ :: L) := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  have ⟨h96, hY⟩ := F ⟨a, Y, True⟩ (List.mem_cons_self)
++  have hY := hY trivial
++  refine ⟨Bytes.writeAt I (a + Y.length) v.toBytes, r.write w _ _, Mem.Wf.write w _ _, ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by simp only [] at h96; omega), e]
++  · intro f hf
++    rcases List.mem_cons.mp hf with rfl | hf
++    · refine ⟨h96, fun _ => ?_⟩
++      have := Bytes.sliceD_writeAt_word_last I a Y.length (a + Y.length) (Y.length + 32) v rfl rfl
++      simp only [] at hY ⊢
++      rw [List.length_append, B256.length_toBytes, this, hY]
++    · obtain ⟨h96', hI⟩ := F f (List.mem_cons_of_mem _ hf)
++      refine ⟨h96', fun hg => ?_⟩
++      rw [sliceD_writeAt_out (by rw [B256.length_toBytes]; simpa [or_comm] using hd f hf)]
++      exact hI hg
++
++theorem PtrInvF.merge_write {M : Mem} {p : B256} {L : List MFact} {a : Nat} {X : Bytes}
++    (h : PtrInvF M p (⟨a, X, True⟩ :: L)) (hX : X.length = 32) (v : B256) {a' : Nat}
++    (ha' : a' = a + 4) (hd : MDisj L a 36) :
++    PtrInvF (M.write a' v.toBytes) p (⟨a, X.take 4 ++ v.toBytes, True⟩ :: L) := by
++  subst ha'
++  obtain ⟨I, r, w, e, F⟩ := h
++  have ⟨h96, hY⟩ := F ⟨a, X, True⟩ (List.mem_cons_self)
++  have hY := hY trivial
++  refine ⟨Bytes.writeAt I (a + 4) v.toBytes, r.write w _ _, Mem.Wf.write w _ _, ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by simp only [] at h96; omega), e]
++  · intro f hf
++    rcases List.mem_cons.mp hf with rfl | hf
++    · refine ⟨h96, fun _ => ?_⟩
++      have := Bytes.sliceD_writeAt_word_last I a 4 (a + 4) 36 v rfl rfl
++      show (Bytes.writeAt I (a + 4) v.toBytes).sliceD a (X.take 4 ++ v.toBytes).length 0 =
++        X.take 4 ++ v.toBytes
++      have hl : (X.take 4 ++ v.toBytes).length = 36 := by
++        simp [hX, B256.length_toBytes]
++      rw [hl, this]
++      have hY' : I.sliceD a 32 0 = X := by simpa [hX] using hY
++      have h4 : I.sliceD a 4 0 = X.take 4 := by
++        have := sliceD_sliceD' I (a := a) (n := 32) (b := 0) (m := 4) (by omega)
++        rw [Nat.add_zero, hY'] at this
++        rw [← this]
++        unfold List.sliceD
++        rw [List.drop_zero, List.takeD_eq_take _ (by omega)]
++      rw [h4]
++    · obtain ⟨h96', hI⟩ := F f (List.mem_cons_of_mem _ hf)
++      refine ⟨h96', fun hg => ?_⟩
++      rw [sliceD_writeAt_out (by
++        rw [B256.length_toBytes]
++        rcases hd f hf with h | h
++        · left; omega
++        · right; omega)]
++      exact hI hg
++
++theorem ge_of_not_slt_20 {x : B256} (h : ¬ B256.Slt x (Bytes.toB256 [0x20])) :
++    0x20 ≤ x.toNat ∧ x.toNat < 2 ^ 255 := by
++  have em : (B256.max >>> 1 : B256) = B256.low255 := rfl
++  unfold B256.Slt at h
++  rw [em] at h
++  cases ha : x.highBit
++  · have hand : x &&& B256.low255 = x := by
++      obtain ⟨⟨a, b⟩, ⟨c, d⟩⟩ := x
++      show ((a &&& 0x7fffffffffffffff, b &&& UInt64.max), (c &&& UInt64.max, d &&& UInt64.max)) = _
++      rw [UInt64.and_low63 a ha, UInt64.and_max_self, UInt64.and_max_self, UInt64.and_max_self]
++      rfl
++    have hl : B256.low255.toNat = 2 ^ 255 - 1 := by decide
++    have hle := Nat.and_le_right (n := x.toNat) (m := B256.low255.toNat)
++    rw [← B256.toNat_and, hand, hl] at hle
++    have hy : (Bytes.toB256 [0x20]).highBit = false := by decide
++    have hy' : Bytes.toB256 [0x20] &&& B256.low255 = Bytes.toB256 [0x20] := by decide
++    rw [ha, hy, hy', hand] at h
++    have n : (Bytes.toB256 [0x20]).toNat = 32 := by decide
++    refine ⟨?_, by omega⟩
++    by_contra hc
++    apply h
++    right
++    refine ⟨rfl, ?_⟩
++    rw [B256.lt_iff_toNat_lt_toNat, n]
++    omega
++  · exfalso
++    apply h
++    left
++    rw [ha]
++    decide
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {L : List MFact}
++
++include project in
++theorem rpw_mstore_mergeF {a v p : B256} {a0 : Nat} {X : Bytes} {f : SFunc} {o : Outcome}
++    (h : PtrInvF M p (⟨a0, X, True⟩ :: L)) (hX : X.length = 32) (ha : a.toNat = a0 + 4)
++    (hd : MDisj L a0 36)
++    (run : SFunc.RunP P cert.prog sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), PtrInvF M' p (⟨a0, X.take 4 ++ v.toBytes, True⟩ :: L) ∧
++      SFunc.RunP P cert.prog sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, h.merge_write hX v ha hd, run⟩
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/MemStore.lean b/Blanc/Lift/BrainChain/Board/MemStore.lean
+new file mode 100644
+index 0000000..b01d43b
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/MemStore.lean
+@@ -0,0 +1,51 @@
++import Blanc.Lift.BrainChain.Board.MemFacts
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf} {L : List MFact}
++
++theorem PtrInvF.write_fact {M : Mem} {p : B256} {L : List MFact} (h : PtrInvF M p L) (a : Nat) (v : B256)
++    (ha : 96 ≤ a ∧ MDisj L a 32) : PtrInvF (M.write a v.toBytes) p (⟨a, v.toBytes, True⟩ :: L) := by
++  obtain ⟨I, r, w, e, F⟩ := h
++  refine ⟨Bytes.writeAt I a v.toBytes, r.write w a v.toBytes, Mem.Wf.write w a v.toBytes, ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), e]
++  · intro f hf
++    rcases List.mem_cons.mp hf with rfl | hf
++    · refine ⟨ha.1, fun _ => ?_⟩
++      have := Bytes.sliceD_writeAt I v.toBytes a
++      exact this
++    · obtain ⟨h96, hI⟩ := F f hf
++      refine ⟨h96, fun hg => ?_⟩
++      rw [sliceD_writeAt_out (by simpa [B256.length_toBytes, or_comm] using ha.2 f hf)]
++      exact hI hg
++
++include project in
++theorem rpw_mstore_factF {a v : B256} {p : B256} (h : PtrInvF M p L)
++    (ha : 96 ≤ a.toNat ∧ MDisj L a.toNat 32) {f : SFunc} {o : Outcome}
++    (run : SFunc.RunP P cert.prog sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), PtrInvF M' p (⟨a.toNat, v.toBytes, True⟩ :: L) ∧
++      SFunc.RunP P cert.prog sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, h.write_fact a.toNat v ha, run⟩
++
++set_option hygiene false in
++macro "fmsF" : tactic => `(tactic| (
++  have key := rpw_mstore_factF project inv ?_ run
++  on_goal 2 =>
++    refine ⟨?_, ?_⟩
++    · try simp only [B256.toNat_add, Nat.lo_eq, B256.toNat_sub, n4, n32, n36, n64, n100, n68, n96,
++        n128, n160, n192, n224, n0]
++      omega
++    · fdisj
++  obtain ⟨_, _, inv, run⟩ := key))
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/RecordDecode.lean b/Blanc/Lift/BrainChain/Board/RecordDecode.lean
+new file mode 100644
+index 0000000..92eae9c
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/RecordDecode.lean
+@@ -0,0 +1,180 @@
++import Blanc.Lift.BrainChain.Board.MemStore
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++theorem ge_of_not_slt_c0 {x : B256} (h : ¬ B256.Slt x (Bytes.toB256 [0xc0])) :
++    0xc0 ≤ x.toNat ∧ x.toNat < 2 ^ 255 := by
++  have em : (B256.max >>> 1 : B256) = B256.low255 := rfl
++  unfold B256.Slt at h
++  rw [em] at h
++  cases ha : x.highBit
++  · have hand : x &&& B256.low255 = x := by
++      obtain ⟨⟨a, b⟩, ⟨c, d⟩⟩ := x
++      show ((a &&& 0x7fffffffffffffff, b &&& UInt64.max), (c &&& UInt64.max, d &&& UInt64.max)) = _
++      rw [UInt64.and_low63 a ha, UInt64.and_max_self, UInt64.and_max_self, UInt64.and_max_self]
++      rfl
++    have hl : B256.low255.toNat = 2 ^ 255 - 1 := by decide
++    have hle := Nat.and_le_right (n := x.toNat) (m := B256.low255.toNat)
++    rw [← B256.toNat_and, hand, hl] at hle
++    have hy : (Bytes.toB256 [0xc0]).highBit = false := by decide
++    have hy' : Bytes.toB256 [0xc0] &&& B256.low255 = Bytes.toB256 [0xc0] := by decide
++    rw [ha, hy, hy', hand] at h
++    have n : (Bytes.toB256 [0xc0]).toNat = 192 := by decide
++    refine ⟨?_, by omega⟩
++    by_contra hc
++    apply h
++    right
++    refine ⟨rfl, ?_⟩
++    rw [B256.lt_iff_toNat_lt_toNat, n]
++    omega
++  · exfalso
++    apply h
++    left
++    rw [ha]
++    decide
++theorem bumpFp_ge {p n : B256} (h : p.toNat + n.toNat + 31 < 2 ^ 256) :
++    p.toNat + n.toNat ≤ (bumpFp p n).toNat := by
++  have h31 : Bytes.toB256 [0x1f] = (31 : B256) := by decide
++  have e : (n + Bytes.toB256 [0x1f]) &&& ~~~ (Bytes.toB256 [0x1f]) =
++      (~~~ (31 : B256)) &&& (31 + Nat.toB256 n.toNat) := by
++    rw [h31, toB256_toNat, B256.and_comm, B256.add_comm]
++  have hc := B256.toNat_ceil32 (len := n.toNat) (by omega)
++  have hle := Nat.le_ceil32 n.toNat
++  have hup : ceil32 n.toNat ≤ n.toNat + 31 := by rw [ceil32_eq]; omega
++  unfold bumpFp
++  rw [e, toNat_add_of_lt (by rw [hc]; omega), hc]
++  omega
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf} {L : List MFact}
++
++set_option maxHeartbeats 3000000 in
++include project in
++/-- The decoder of the DecisionLog's record (entry 181), when it returns: it checks the reply is at
++least `0xc0` bytes, and copies the six words into a fresh struct at the free pointer `p`. If the
++reply's words 3 (the answer) and 4 (the confidence) are known in the image, the struct's words 3 and 4
++are those words. -/
++theorem decode181F_returned {D : Devm} {a0 a1 ρ p : B256} {B3 B4 : Bytes} {G3 G4 : Prop} (hB3 : B3.length = 32)
++    (hB4 : B4.length = 32) (lo : 96 ≤ p.toNat)
++    (hp : p.toNat < 2 ^ 250)
++    (inv : PtrInvF M p [⟨a0.toNat + 0x60, B3, G3⟩, ⟨a0.toNat + 0x80, B4, G4⟩])
++    (hG : ¬ B256.Slt (a1 - a0) (Bytes.toB256 [0xc0]) →
++      G3 ∧ G4 ∧ a0.toNat + 0xc0 ≤ p.toNat)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: ρ :: S) M G) t_41b1_c181 (.returned D)) :
++    ¬ B256.Slt (a1 - a0) (Bytes.toB256 [0xc0]) ∧
++    ∃ (M' : Mem) (G' : Nat),
++      PtrInvF M' (p + Bytes.toB256 [0xc0])
++        [⟨p.toNat + 0x60, B3, True⟩, ⟨p.toNat + 0x80, B4, True⟩] ∧
++      D = St b (p :: S) M' G' := by
++  nums
++  unfold t_41b1_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_s
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have notShort := not_slt_of_sltCheck (B256.eqCheck_ne_zero_iff.mp ok)
++  refine ⟨notShort, ?_⟩
++  obtain ⟨hg3, hg4, hs⟩ := hG notShort
++  have hL : ∀ f ∈ [(⟨a0.toNat + 0x60, B3, G3⟩ : MFact), ⟨a0.toNat + 0x80, B4, G4⟩],
++      f.addr + f.bs.length ≤ p.toNat := by
++    intro f hf
++    simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
++    rcases hf with rfl | rfl <;> simp only [hB3, hB4] <;> omega
++  unfold t_41c1_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  fml40
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_41ef_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  fmsfp
++  repeat fmml
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4200_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  iterate 23 fmml
++  have e60 : (a0 + Bytes.toB256 [96]).toNat = a0.toNat + 0x60 := by
++    rw [toNat_add_of_lt (by rw [n96]; omega), n96]
++  obtain ⟨_, w, _, _, hf, inv, run⟩ := rpw_mload_ptrF project inv run
++  have hw : w = Bytes.toB256 B3 := hf ⟨a0.toNat + 0x60, B3, G3⟩ (by simp) (by rw [e60]) hB3 hg3
++  subst hw
++  iterate 3 fmml
++  fmsF
++  iterate 3 fmml
++  have e80 : (a0 + Bytes.toB256 [128]).toNat = a0.toNat + 0x80 := by
++    rw [toNat_add_of_lt (by rw [n128]; omega), n128]
++  obtain ⟨_, w', _, _, hf, inv, run⟩ := rpw_mload_ptrF project inv run
++  have hw' : w' = Bytes.toB256 B4 := hf ⟨a0.toNat + 0x80, B4, G4⟩ (by simp) (by rw [e80]) hB4 hg4
++  subst hw'
++  repeat fmml
++  obtain ⟨_, D1, c144, run⟩ := rpw_callRet (g := t_3aa2_c144) rfl run
++  obtain ⟨_, rfl⟩ := uint144_returned project c144
++  unfold t_4230_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  iterate 3 fmml
++  fmsF
++  repeat fmml
++  obtain ⟨_, D2, c141, run⟩ := rpw_callRet (g := t_3d0f_c141) rfl run
++  obtain ⟨_, rfl⟩ := uint141_returned project c141
++  unfold t_4243_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmml
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  refine ⟨_, _, inv.mono ?_, rfl⟩
++  have ep60 : (p + Bytes.toB256 [96]).toNat = p.toNat + 0x60 := by
++    rw [toNat_add_of_lt (by rw [n96]; omega), n96]
++  have ep80 : (p + Bytes.toB256 [128]).toNat = p.toNat + 0x80 := by
++    rw [toNat_add_of_lt (by rw [n128]; omega), n128]
++  intro f hf
++  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf ⊢
++  rcases hf with rfl | rfl
++  · right; left
++    simp only [ep60, Bytes.toBytes_toB256_of_length hB3]
++  · left
++    simp only [ep80, Bytes.toBytes_toB256_of_length hB4]
++
++include project in
++/-- The decoder of the DecisionLog's first reply (entry 180), when it returns: it checks the reply is at
++least `0x20` bytes, and reads its first word. -/
++theorem decode180F_returned {D : Devm} {a0 a1 ρ p : B256} {B0 : Bytes} {G0 : Prop}
++    (hB0 : B0.length = 32) (inv : PtrInvF M p [⟨a0.toNat, B0, G0⟩])
++    (hG : ¬ B256.Slt (a1 - a0) (Bytes.toB256 [0x20]) → G0)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: ρ :: S) M G) t_4196_c180 (.returned D)) :
++    ¬ B256.Slt (a1 - a0) (Bytes.toB256 [0x20]) ∧
++    ∃ (M' : Mem) (G' : Nat), PtrInvF M' p [⟨a0.toNat, B0, G0⟩] ∧
++      D = St b (Bytes.toB256 B0 :: S) M' G' := by
++  unfold t_4196_c180 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_s
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have notShort := not_slt_of_sltCheck (B256.eqCheck_ne_zero_iff.mp ok)
++  refine ⟨notShort, ?_⟩
++  have hg := hG notShort
++  unfold t_41a6_c180 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, w, _, _, hf, inv, run⟩ := rpw_mload_ptrF project inv run
++  have hw : w = Bytes.toB256 B0 := hf ⟨a0.toNat, B0, G0⟩ (by simp) rfl hB0 hg
++  subst hw
++  repeat inv_y
++  obtain ⟨_, D1, c146, run⟩ := rpw_callRet (g := t_38ba_c146) rfl run
++  obtain ⟨_, rfl⟩ := addr146_returned project c146
++  unfold t_35c5_c57 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, inv, rfl⟩
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/RulePaysLog.lean b/Blanc/Lift/BrainChain/Board/RulePaysLog.lean
+new file mode 100644
+index 0000000..3b7f719
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/RulePaysLog.lean
+@@ -0,0 +1,429 @@
++import Blanc.Lift.BrainChain.Board.RulingLog
++import Blanc.Lift.BrainChain.Board.RulePays
++import Blanc.Lift.BrainChain.Board.RuleWalk
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- The ruling's confidence, as the board reads it from the record's fifth word. -/
++def confidenceOf (w : B256) : B256 := w &&& Bytes.toB256 [255, 255]
++
++/-- The confidence a ruling needs, as the board reads it from the task's slot `7` word. -/
++def thresholdOf (w : B256) : B256 :=
++  Bytes.toB256 [255, 255] &&& (w / Bytes.toB256 [1] <<< (Bytes.toB256 [208]).toNat)
++
++/-- **The ruling flag as a function of the DecisionLog's record.**  Below the task's threshold the
++grade stands (the task's accepted flag); at or above it the ruling decides, `1` exactly when the
++record's answer word (word 3) is `1`. -/
++def RulingFlag (sevm : Sevm) (d3 : Devm) (tid : B256) (out : Bytes) (pay : B256) : Prop :=
++  (confidenceOf (logWordAt out 4) <
++      thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∧
++    pay = acceptedOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1]))) ∨
++  (¬ confidenceOf (logWordAt out 4) <
++      thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∧
++    pay = B256.eqCheck (Bytes.toB256 [1]) (logWordAt out 3))
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf}
++
++include project in
++theorem rule85F_calls (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {dd tid ρ : B256}
++    (run : Reach P cert.prog sevm ⟨St b (dd :: tid :: ρ :: S) freeMem G, t_11d7_c85, []⟩ T)
++    (hT : AtExec T) :
++    (∃ f, T.f = .next (.exec .call) f) → ∃ (d3 d4 : Devm) (pay : B256) (out1 out2 : Bytes),
++      RulingFlag sevm d3 tid out2 pay ∧
++      PayOutcome sevm T.d (taskSlot tid) pay
++        (d4.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1])) ∧
++      0xc0 ≤ out2.length ∧ addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
++      (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++      (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ dd.toBytes) out2) ∧
++      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
++        logWordAt out3 0 = dd := by
++  have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
++      K = [] → Reach P cert.prog sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  unfold t_11d7_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb ri_push
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [143]) (g := t_2b7c_c143) (by decide +kernel) rfl
++    (by decide) run hT
++  obtain ⟨_, rfl⟩ := enter143_returned project fork callee
++  unfold t_11df_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_push
++  rqb ri_and
++  rqb ri_iszero
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  unfold t_120a_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb (ri_dup rfl)
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rqb ri_push
++  rqb ri_push
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rqb ri_push
++  rqb (ri_swap rfl)
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  rw [scratch_hash10] at run
++  rqb ri_push
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_push
++  rqb ri_and
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_gt
++  rqb ri_iszero
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (Reach.false_of_execFree (E := [157]) (by decide +kernel) run hT (by decide +kernel)
++      (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
++  unfold t_1239_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_eq
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  unfold t_1257_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb (ri_swap rfl)
++  rqb ri_push
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb ri_sub
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb (ri_dup rfl)
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb (ri_dup rfl)
++  rqb ri_and
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_and
++  rqb ri_push
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [109, 29, 169]) (g := t_3e98_c109)
++    (by decide +kernel) rfl (by decide) run hT
++  obtain ⟨_, _, rfl⟩ := add109_returned project callee
++  unfold t_1283_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_timestamp
++  rqb ri_gt
++  rqb ri_iszero
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  unfold t_12a3_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb (ri_dup rfl)
++  rqb ri_push
++  rqb ri_add
++  rqb ri_push
++  rqb (ri_swap rfl)
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb (ri_swap rfl)
++  rqb ri_push
++  rqb ri_exp
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_push
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb ri_sub
++  rqb ri_and
++  rqb ri_push
++  obtain ⟨_, g148, _, hk, pop, inside | ⟨D, callee, run⟩⟩ := Reach.call run hT
++  · obtain ⟨T', r', hT'⟩ := inside
++    rw [show cert.prog[148]? = some t_307c_c148 from rfl] at hk
++    cases hk
++    obtain ⟨-, e⟩ := St.of_pop1 pop
++    obtain ⟨f, hf⟩ := req148_inside (e ▸ r') (by have := hT; rw [hT'] at this; exact this)
++    intro ⟨f2, hf2⟩
++    rw [hT'] at hf2
++    have h23 : T'.f = SFunc.next (Ninst.exec Xinst.call) f2 := hf2
++    exact absurd (h23.symm.trans hf) (by intro h; injection h with h1; injection h1 with h2; cases h2)
++  rw [show cert.prog[148]? = some t_307c_c148 from rfl] at hk
++  cases hk
++  obtain ⟨-, e⟩ := St.of_pop1 pop
++  obtain ⟨d2, M', G', r, q, out1, out2, rfl, inv', lo', hi', hlen, hr250, hcl, ans1, ans2, out3, s3, ans3, hv3⟩ := req148F_returned project fork hrepS
++    (ptrInv_scratch _ _) (by decide) (by decide) (e ▸ callee)
++  unfold t_12c8_c85 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  have h128 : (128 : B256).toNat = 128 := by decide
++  have hq3 : q.toNat < 2 ^ 250 := by omega
++  have nums : (Bytes.toB256 [0x80]).toNat = 128 := by decide
++  obtain ⟨_, w1, _, _, hf1, inv', run⟩ := rr_mload_ptrF project inv' run hT
++  have hw1 : w1 = logWordAt out2 4 := by
++    have := hf1 ⟨r.toNat + 128, (logWordAt out2 4).toBytes, True⟩ (by simp)
++      (by rw [toNat_add_of_lt (by rw [n128']; omega), n128']) (by simp [B256.length_toBytes]) trivial
++    rw [this, B256.toB256_toBytes]
++  subst hw1
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb ri_pop
++  rqb ri_push
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb (ri_dup rfl)
++  rqb ri_and
++  rqb (ri_swap rfl)
++  rqb ri_and
++  rqb ri_lt
++  rqb ri_iszero
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_push
++  rcases rr_branch run hT with ⟨hc0, _, run⟩ | ⟨hc1, _, run⟩
++  · unfold t_12ed_c85 at run
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_add
++    rqb (ri_sload fork.shanghaiOnwards)
++    rqb ri_push
++    rqb ri_push
++    rqb ri_shl
++    rqb (ri_swap rfl)
++    rqb ri_div
++    rqb ri_push
++    rqb ri_and
++    rqb ri_push
++    obtain ⟨_, _, entry, run⟩ := rr_jump run hT
++    rw [show cert.prog[15]? = some t_1309_c15 from rfl] at entry
++    cases entry
++    intro hc
++    obtain ⟨d4, h4⟩ := ent15_calls project fork hrep hrepS inv'.toPtrInv lo' hq3 run hT hc
++    refine ⟨afterSload sevm d2 (taskSlot tid + Bytes.toB256 [7]), d4, _, out1, out2,
++      Or.inl ⟨?_, accepted_shift _⟩, h4, hlen, hcl, ans1, ans2, out3, s3, ans3, hv3⟩
++    have hl := B256.lt_of_ltCheck_ne_zero (B256.eqCheck_eq_zero_iff.mp hc0)
++    simpa only [confidenceOf, thresholdOf, getStorVal_afterSload] using hl
++  · unfold t_1300_c85 at run
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_add
++    obtain ⟨_, w2, _, _, hf2, inv'', run⟩ := rr_mload_ptrF project inv' run hT
++    have hw2 : w2 = logWordAt out2 3 := by
++      have := hf2 ⟨r.toNat + 96, (logWordAt out2 3).toBytes, True⟩ (by simp)
++        (by rw [toNat_add_of_lt (by rw [n96']; omega), n96']) (by simp [B256.length_toBytes]) trivial
++      rw [this, B256.toB256_toBytes]
++    subst hw2
++    rqb ri_push
++    rqb ri_eq
++    intro hc
++    obtain ⟨d4, h4⟩ := ent15_calls project fork hrep hrepS inv''.toPtrInv lo' hq3 run hT hc
++    refine ⟨afterSload sevm d2 (taskSlot tid + Bytes.toB256 [7]), d4, _, out1, out2,
++      Or.inr ⟨?_, rfl⟩, h4, hlen, hcl, ans1, ans2, out3, s3, ans3, hv3⟩
++    have h0 := B256.eqCheck_ne_zero_iff.mp hc1
++    have hn := B256.not_lt_of_ltCheck_eq_zero h0
++    simpa only [confidenceOf, thresholdOf, getStorVal_afterSload] using hn
++
++end Walk
++
++
++set_option maxRecDepth 100000 in
++set_option maxHeartbeats 3000000 in
++/-- **A ruling pays only as the DecisionLog's record says.**  In a `rule(id, decisionId)` frame that
++starts at `pc = 0` with the board's code, every `CALL` any run executes (prefix reach, no success
++premise) is the staking release, the refund to the task's poster, or the fee and payee transfers of the
++task (`PayOutcome`), for a flag `pay` that is a function of the DecisionLog's record: below the task's
++confidence threshold the task's accepted flag stands, and at or above it the flag is `1` exactly when the
++record's answer word is `1` (`RulingFlag`). The run made two successful `STATICCALL`s to the DecisionLog
++at `decisionLogAdr`: `brain()` and `get(decisionId)`, and the record words are the second reply's. The
++bounty is the one the board stored when the settlement began, and neither the history of the stored
++words nor the third `STATICCALL` (the confirmation read) is claimed. Premises: every reply to a `CALL`
++or `STATICCALL` is shorter than `2 ^ 200` bytes. -/
++theorem rule_pays_on_ruling_by_log {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = ruleSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call → ∃ (d3 d4 : Devm) (pay : B256) (out1 out2 : Bytes),
++      RulingFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
++      PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
++        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
++      0xc0 ≤ out2.length ∧ addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
++      (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++      (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
++        ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
++      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
++        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
++        logWordAt out3 0 = Sevm.argWord R.sevm 1 := by
++  have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
++    unfold Sevm.argWord
++    congr 1
++  rw [arg]
++  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
++  have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
++  have hd : (κ.conf N.devm).d = N.devm := rfl
++  have hf : (κ.conf N.devm).f = .next (.exec x) g := tree
++  generalize κ.conf N.devm = T at reach hT hd hf
++  have start : (Cursor.start cert).conf R.devm =
++      ⟨St R.devm [] Mem.empty R.devm.gasLeft, t_0000_c0, []⟩ := by
++    rw [← St.self stack memory]
++    rfl
++  rw [start] at reach
++  have run := reach
++  clear reach
++  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
++      ruleSelector := by
++    rw [← selector, show Bytes.toB256 [] = 0 by decide,
++      show (Bytes.toB256 [0xe0]).toNat = 224 by decide]
++    rfl
++  rr_x
++  rr_x
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rw [show Mem.empty.write (Bytes.toB256 [0x40]).toNat (Bytes.toB256 [0x80]).toBytes = freeMem by
++    rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
++    at run
++  have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
++      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_callvalue (project step)
++  rr_by (ri_dup rfl)
++  rr_by ri_iszero
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_by ri_pop
++  rr_by ri_push
++  rr_by ri_calldatasize
++  rr_by ri_lt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  swap
++  · exact (revert rfl rfl run).elim
++  rr_by ri_push
++  rr_by ri_calldataload
++  rr_by ri_push
++  rr_by ri_shr
++  rw [hsel] at run
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brt
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brt
++  rw [show cert.prog[235]? = some t_0425_c235 from rfl] at entry
++  cases entry
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_x
++  rr_x
++  rr_x
++  rr_x
++  rr_x
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [68]) (g := t_39f0_c68) (by decide +kernel) rfl
++    (by decide) run hT
++  obtain ⟨_, rfl⟩ := decode68_returned project callee
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_x
++  obtain ⟨_, T', inner, rfl⟩ := rr_callInto (E := []) (g := t_11d7_c85) (by decide) rfl
++    (by decide) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]) run hT
++  clear run
++  have run := inner
++  clear inner
++  replace hT := AtExec.below.mp hT
++  intro hx
++  subst hx
++  have key := rule85F_calls project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++    run hT ⟨g, hf⟩
++  rw [← hd]
++  exact key
++
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/RulingLog.lean b/Blanc/Lift/BrainChain/Board/RulingLog.lean
+new file mode 100644
+index 0000000..41767a7
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/RulingLog.lean
+@@ -0,0 +1,292 @@
++import Blanc.Lift.BrainChain.Board.TailLog
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf} {L : List MFact}
++
++set_option maxHeartbeats 8000000 in
++include project in
++theorem req148F_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {D : Devm} {x0 x1 x2 x3 ρ p : B256} (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
++    (hp : p.toNat < 2 ^ 239)
++    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_307c_c148
++      (.returned D)) :
++    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q : B256) (out1 out2 : Bytes),
++      D = St d2 (r :: S) M' G' ∧
++      PtrInvF M' q [⟨r.toNat + 0x60, (logWordAt out2 3).toBytes, True⟩,
++        ⟨r.toNat + 0x80, (logWordAt out2 4).toBytes, True⟩] ∧
++      96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 203 ∧ 0xc0 ≤ out2.length ∧ r.toNat < 2 ^ 250 ∧
++      addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
++      (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++      (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ x3.toBytes) out2) ∧
++      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ x2.toBytes) out3) ∧ logWordAt out3 0 = x3 := by
++  nums
++  have inv := inv.toF
++  unfold t_307c_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmm
++  fml40
++  repeat fmm
++  fml40
++  iterate 6 fmm
++  fmsF
++  repeat fmm
++  fml40
++  repeat fmm
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d2, call, run⟩ := rpw_next run
++  obtain ⟨flag, out, post, bound, answered⟩ := ri_staticcall_bounded fork (project call)
++  have hout := hrepS call
++  rw [post.returnData] at hout
++  rw [post.eq_St] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨accepted, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have hflag : flag = 1 := by
++    rcases post.flag with h | h
++    · exact absurd h (by rintro rfl; exact accepted rfl)
++    · exact h
++  have answered := answered hflag
++  have hin1 := inv.read_fact (List.mem_cons_self) trivial (n := 4) (by simp [B256.length_toBytes])
++  have his1 : (Bytes.toB256 [4] + (p + Bytes.toB256 [192]) - (p + Bytes.toB256 [192])).toNat = 4 := by
++    rw [add_sub_cancel_right', n4]
++  rw [his1, hin1] at answered
++  dsimp only at answered
++  have hsel1 : (((Bytes.toB256 [0xff, 0xff, 0xff, 0xff] &&& Bytes.toB256 [0xf9, 0x56, 0xd3, 0xaf]) <<<
++      (Bytes.toB256 [0xe0]).toNat).toBytes).take 4 = [0xf9, 0x56, 0xd3, 0xaf] := by decide
++  rw [hsel1] at answered
++  have ans1 := answered
++  clear answered
++  unfold t_3109_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  have nc0 := nc0'
++  have hP0 : (p + Bytes.toB256 [0xc0]).toNat = p.toNat + 192 := by
++    rw [toNat_add_of_lt (by rw [nc0]; omega), nc0]
++  have lo0 : 96 ≤ (p + Bytes.toB256 [0xc0]).toNat := by omega
++  have hbound : out.length.toB256.toNat = out.length := B256.toNat_toB256_of_lt bound
++  have inv := inv.mono (L' := []) (by simp)
++  obtain ⟨_, _, _, hml, _, inv, run⟩ := rpw_mload_ptrF project
++    ((inv.extends' _).write_reply (p + Bytes.toB256 [0xc0]).toNat out (Bytes.toB256 [0x20]).toNat
++      ⟨lo0, by simp [MDisj]⟩) run
++  rw [hml n64] at run
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  rw [post.returnData] at run
++  repeat inv_y
++  fmsfp
++  obtain ⟨q1, inv, hq1⟩ := PtrInvF.hide inv
++  rw [← hq1] at run
++  obtain ⟨b1lo, b1hi⟩ := fp_bump (p := p + Bytes.toB256 [0xc0]) (n := out.length.toB256) hq1
++    (by rw [hbound]; exact hout) (by omega)
++  repeat inv_y
++  obtain ⟨_, D1, c180, run⟩ := rpw_callRet (g := t_4196_c180) rfl run
++  have n20 := n20'
++  have inv0 : PtrInvF _ q1 [⟨(p + Bytes.toB256 [0xc0]).toNat,
++      (out.take (Bytes.toB256 [0x20]).toNat).sliceD 0 32 0,
++      True ∧ 0 + 32 ≤ (out.take (Bytes.toB256 [0x20]).toNat).length⟩] :=
++    (inv.sub_fact (List.mem_cons_self) 0 32).mono (by
++      intro f hf
++      rw [List.mem_singleton] at hf
++      subst hf
++      exact List.mem_cons_self)
++  have key := decode180F_returned project (sliceD_len _ _ _) inv0 ?_ c180
++  on_goal 2 =>
++    intro hn
++    have h20 := ge_of_not_slt_20 hn
++    rw [add_sub_cancel_left''] at h20
++    rw [hbound] at h20
++    refine ⟨trivial, ?_⟩
++    simp only [List.length_take, n20]
++    omega
++  obtain ⟨notShort0, M3, _, inv, rfl⟩ := key
++  have inv := inv.mono (L' := []) (by simp)
++  unfold t_312d_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_c
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨ok1, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have hcaller := B256.eqCheck_ne_zero_iff.mp ok1
++  rw [n20, sliceD_take_of_le out (show 0 + 32 ≤ 32 by omega)] at hcaller
++  have hcaller' : addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out 0 := by
++    simpa only [addrMask, logWordAt, Nat.mul_zero] using hcaller
++  unfold t_315e_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_318d_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmm
++  fml40
++  iterate 4 fmm
++  fmsF
++  iterate 5 fmm
++  have key := rpw_mstore_mergeF project inv (by simp [B256.length_toBytes]) ?_ ?_ run
++  on_goal 2 =>
++    simp only [B256.toNat_add, Nat.lo_eq, n4]
++    omega
++  on_goal 2 => simp [MDisj]
++  obtain ⟨_, _, inv, run⟩ := key
++  repeat fmm
++  fml40
++  repeat fmm
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d3, call, run⟩ := rpw_next run
++  obtain ⟨flag2, out2, post2, bound2, answered2⟩ := ri_staticcall_bounded fork (project call)
++  have hout2 := hrepS call
++  rw [post2.returnData] at hout2
++  rw [post2.eq_St] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨accepted2, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have hflag2 : flag2 = 1 := by
++    rcases post2.flag with h | h
++    · exact absurd h (by rintro rfl; exact accepted2 rfl)
++    · exact h
++  have answered2 := answered2 hflag2
++  have hin2 := inv.read_fact (List.mem_cons_self) trivial (n := 36)
++    (by simp [B256.length_toBytes])
++  have his2 : (Bytes.toB256 [36] + q1 - q1).toNat = 36 := by rw [add_sub_cancel_right', n36]
++  rw [his2, hin2] at answered2
++  dsimp only at answered2
++  have hsel2 : List.take 4 ((Bytes.toB256 [0x4a, 0x83, 0xe9, 0xcd] <<<
++      (Bytes.toB256 [0xe1]).toNat).toBytes) = [0x95, 0x07, 0xd3, 0x9a] := by decide
++  rw [hsel2, List.take_of_length_le (by simp [B256.length_toBytes])] at answered2
++  have ans2 := answered2
++  clear answered2
++  unfold t_31f0_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  have hbound2 : out2.length.toB256.toNat = out2.length := B256.toNat_toB256_of_lt bound2
++  have lo1 : 96 ≤ q1.toNat := by omega
++  have inv := inv.mono (L' := []) (by simp)
++  obtain ⟨_, _, _, hml, _, inv, run⟩ := rpw_mload_ptrF project
++    ((inv.extends' _).write_reply q1.toNat out2 (Bytes.toB256 [0xc0]).toNat
++      ⟨lo1, by simp [MDisj]⟩) run
++  rw [hml n64] at run
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  rw [post2.returnData] at run
++  repeat inv_y
++  fmsfp
++  obtain ⟨q2, inv, hq2⟩ := PtrInvF.hide inv
++  rw [← hq2] at run
++  obtain ⟨b2lo, b2hi⟩ := fp_bump (p := q1) (n := out2.length.toB256) hq2
++    (by rw [hbound2]; exact hout2) (by omega)
++  have b2ge : q1.toNat + out2.length ≤ q2.toNat := by
++    have h := bumpFp_ge (p := q1) (n := out2.length.toB256) (by rw [hbound2]; omega)
++    rw [hbound2] at h
++    rw [hq2]
++    exact h
++  repeat inv_y
++  have lo2 : 96 ≤ q2.toNat := by omega
++  have hp2 : q2.toNat < 2 ^ 250 := by omega
++  obtain ⟨_, D2, c181, run⟩ := rpw_callRet (g := t_41b1_c181) rfl run
++  have nc0 := nc0'
++  have inv0 : PtrInvF _ q2 [⟨q1.toNat + 0x60, (out2.take (Bytes.toB256 [0xc0]).toNat).sliceD 0x60 32 0,
++        True ∧ 0x60 + 32 ≤ (out2.take (Bytes.toB256 [0xc0]).toNat).length⟩,
++      ⟨q1.toNat + 0x80, (out2.take (Bytes.toB256 [0xc0]).toNat).sliceD 0x80 32 0,
++        True ∧ 0x80 + 32 ≤ (out2.take (Bytes.toB256 [0xc0]).toNat).length⟩] :=
++    ((inv.sub_fact (List.mem_cons_self) 0x60 32).sub_fact
++      (List.mem_cons_of_mem _ List.mem_cons_self) 0x80 32).mono (by
++      intro f hf
++      simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf ⊢
++      rcases hf with rfl | rfl
++      · right; left; rfl
++      · left; rfl)
++  have key := decode181F_returned project (sliceD_len _ _ _) (sliceD_len _ _ _) lo2 hp2 inv0 ?_ c181
++  on_goal 2 =>
++    intro hn
++    have hc := ge_of_not_slt_c0 hn
++    rw [add_sub_cancel_left''] at hc
++    rw [hbound2] at hc
++    refine ⟨⟨trivial, ?_⟩, ⟨trivial, ?_⟩, ?_⟩
++    · simp only [List.length_take, nc0]; omega
++    · simp only [List.length_take, nc0]; omega
++    · omega
++  obtain ⟨notShort181, M4, _, inv, rfl⟩ := key
++  obtain ⟨q3, inv, hq3⟩ := PtrInvF.hide inv
++  have hP3 : q3.toNat = q2.toNat + 192 := by
++    rw [hq3, toNat_add_of_lt (by rw [nc0]; omega), nc0]
++  unfold t_3214_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  fml40
++  repeat fmc
++  fml40
++  repeat fmc
++  fml2
++  repeat fmc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead dead (by decide +kernel)).elim
++  unfold t_325b_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  fml2
++  repeat fmc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead dead (by decide +kernel)).elim
++  unfold t_326e_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  obtain ⟨q4, inv, hq4⟩ := PtrInvF.hide inv
++  have hP4 : q4.toNat = q3.toNat + 128 := by
++    rw [hq4, toNat_add_of_lt (by rw [n128]; omega), n128]
++  have lo4 : 96 ≤ q4.toNat := by omega
++  have hp4 : q4.toNat < 2 ^ 240 := by omega
++  have hL4 : ∀ f ∈ [(⟨q2.toNat + 0x60, (out2.take (Bytes.toB256 [0xc0]).toNat).sliceD 0x60 32 0, True⟩ : MFact),
++      ⟨q2.toNat + 0x80, (out2.take (Bytes.toB256 [0xc0]).toNat).sliceD 0x80 32 0, True⟩],
++      f.addr + f.bs.length ≤ q4.toNat := by
++    intro f hf
++    simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf
++    rcases hf with rfl | rfl <;> simp only [sliceD_len] <;> omega
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · unfold t_3276_c148 at run
++    repeat fmc
++    fml2
++    repeat fmc
++    obtain ⟨_, M', G', q', out3, rfl, inv', lo', hi', ans3, hv3⟩ :=
++      tail54G_returned project fork hrepS inv hL4 lo4 hp4 run
++    have hc := ge_of_not_slt_c0 notShort181
++    rw [add_sub_cancel_left'', hbound2] at hc
++    have hfin : 0xc0 ≤ out2.length := hc.1
++    rw [decisionLogWord_mask] at ans1 ans2
++    rw [nc0] at inv'
++    have inv' := inv'.mono (L' := [⟨q2.toNat + 0x60, (logWordAt out2 3).toBytes, True⟩,
++        ⟨q2.toNat + 0x80, (logWordAt out2 4).toBytes, True⟩]) (by
++      intro f hf
++      simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf ⊢
++      rw [logWord3, logWord4] at hf
++      exact hf)
++    exact ⟨_, M', G', q2, q', out, out2, rfl, inv', lo', by omega, hfin, hp2, hcaller', ⟨_, ans1⟩, ⟨_, ans2⟩, out3, _, ans3, hv3⟩
++  · rw [show cert.prog[54]? = some t_327f_c54 from rfl] at hk
++    cases hk
++    obtain ⟨_, M', G', q', out3, rfl, inv', lo', hi', ans3, hv3⟩ :=
++      tail54G_returned project fork hrepS inv hL4 lo4 hp4 run
++    have hc := ge_of_not_slt_c0 notShort181
++    rw [add_sub_cancel_left'', hbound2] at hc
++    have hfin : 0xc0 ≤ out2.length := hc.1
++    rw [decisionLogWord_mask] at ans1 ans2
++    rw [nc0] at inv'
++    have inv' := inv'.mono (L' := [⟨q2.toNat + 0x60, (logWordAt out2 3).toBytes, True⟩,
++        ⟨q2.toNat + 0x80, (logWordAt out2 4).toBytes, True⟩]) (by
++      intro f hf
++      simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf ⊢
++      rw [logWord3, logWord4] at hf
++      exact hf)
++    exact ⟨_, M', G', q2, q', out, out2, rfl, inv', lo', by omega, hfin, hp2, hcaller', ⟨_, ans1⟩, ⟨_, ans2⟩, out3, _, ans3, hv3⟩
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/TailLog.lean b/Blanc/Lift/BrainChain/Board/TailLog.lean
+new file mode 100644
+index 0000000..bb706ad
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/TailLog.lean
+@@ -0,0 +1,286 @@
++import Blanc.Lift.BrainChain.Board.MemLemmas
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++theorem PtrInvF.append_write {M : Mem} {p : B256} {L : List MFact} {a : Nat} {Y : Bytes}
++    (h : PtrInvF M p (⟨a, Y, True⟩ :: L)) (v : B256) {a' : Nat} (ha' : a' = a + Y.length)
++    (hd : MDisj L a' 32) :
++    PtrInvF (M.write a' v.toBytes) p (⟨a, Y ++ v.toBytes, True⟩ :: L) := by
++  subst ha'
++  exact h.append_fact v hd
++
++/-- The DecisionLog's address as the board pushes it. -/
++def decisionLogWord : B256 := Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53, 0xe0, 0x13, 0x7e, 0x45,
++  0xc8, 0xba, 0xc1, 0x01, 0x88, 0x02, 0xad, 0x36, 0x06, 0x0c, 0xdd, 0xa3, 0xb1, 0x59, 0xf0]
++
++theorem decisionLogWord_mask : (Bytes.toB256 [1] <<< (Bytes.toB256 [160]).toNat - Bytes.toB256 [1] &&&
++    Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53, 0xe0, 0x13, 0x7e, 0x45,
++  0xc8, 0xba, 0xc1, 0x01, 0x88, 0x02, 0xad, 0x36, 0x06, 0x0c, 0xdd, 0xa3, 0xb1, 0x59, 0xf0]) =
++    decisionLogWord := by decide
++
++theorem decisionLogWord_mask' : (Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53, 0xe0, 0x13, 0x7e, 0x45,
++  0xc8, 0xba, 0xc1, 0x01, 0x88, 0x02, 0xad, 0x36, 0x06, 0x0c, 0xdd, 0xa3, 0xb1, 0x59, 0xf0] &&&
++    (Bytes.toB256 [1] <<< (Bytes.toB256 [160]).toNat - Bytes.toB256 [1])) = decisionLogWord := by decide
++
++/-- The DecisionLog contract the board reads. -/
++def decisionLogAdr : Adr := decisionLogWord.toAdr
++
++/-- Word `k` of a reply. -/
++def logWordAt (out : Bytes) (k : Nat) : B256 := Bytes.toB256 (out.sliceD (32 * k) 32 0)
++
++theorem logWordAt_toBytes (out : Bytes) (k : Nat) :
++    (logWordAt out k).toBytes = out.sliceD (32 * k) 32 0 :=
++  Bytes.toBytes_toB256_of_length (sliceD_len _ _ _)
++
++theorem logWord3 (out : Bytes) :
++    (logWordAt out 3).toBytes = (out.take 192).sliceD 0x60 32 0 := by
++  rw [logWordAt_toBytes, sliceD_take_of_le out (show 0x60 + 32 ≤ 192 by omega)]
++
++theorem logWord4 (out : Bytes) :
++    (logWordAt out 4).toBytes = (out.take 192).sliceD 0x80 32 0 := by
++  rw [logWordAt_toBytes, sliceD_take_of_le out (show 0x80 + 32 ≤ 192 by omega)]
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {L : List MFact}
++
++include project in
++theorem rpw_mstore_appendF {a v p : B256} {a0 : Nat} {Y : Bytes} {f : SFunc} {o : Outcome}
++    (h : PtrInvF M p (⟨a0, Y, True⟩ :: L)) (ha : a.toNat = a0 + Y.length)
++    (hd : MDisj L a.toNat 32)
++    (run : SFunc.RunP P cert.prog sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), PtrInvF M' p (⟨a0, Y ++ v.toBytes, True⟩ :: L) ∧
++      SFunc.RunP P cert.prog sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, h.append_write v ha hd, run⟩
++
++include project in
++/-- The encoder of the confirmation read's two arguments (entry 138), over memory that already holds
++the selector word at `m`: the result is the call's input, the selector's four bytes then the two
++words. -/
++theorem encode138G_returned {D : Devm} {a0 a1 a2 ρ q : B256} {m : Nat} {X : Bytes}
++    (inv : PtrInvF M q (⟨m, X, True⟩ :: L)) (hX : X.length = 32) (hm : a0.toNat = m + 4)
++    (hL : ∀ f ∈ L, f.addr + f.bs.length ≤ m) (hi : m + 68 < 2 ^ 250)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: a2 :: ρ :: S) M G) t_424f_c138
++      (.returned D)) :
++    ∃ (M' : Mem) (G' : Nat) (r : B256),
++      PtrInvF M' q (⟨m, X.take 4 ++ a2.toBytes ++ a1.toBytes, True⟩ :: L) ∧
++      r = a0 + Bytes.toB256 [0x40] ∧ D = St b (r :: S) M' G' := by
++  nums
++  unfold t_424f_c138 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  iterate 2 fmm
++  have key := rpw_mstore_mergeF project inv hX (a := a0) ?_ ?_ run
++  on_goal 2 => omega
++  on_goal 2 =>
++    intro f hf
++    have := hL f hf
++    omega
++  obtain ⟨_, _, inv, run⟩ := key
++  repeat fmm
++  obtain ⟨_, D1, c178, run⟩ := rpw_callRet (g := t_4160_c178) rfl run
++  obtain ⟨_, rfl⟩ := enum178_returned project c178
++  unfold t_4189_c138 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  iterate 4 fmm
++  have key2 := rpw_mstore_appendF project inv ?_ ?_ run
++  on_goal 2 =>
++    simp only [B256.toNat_add, Nat.lo_eq, n32, List.length_append, List.length_take, hX,
++      B256.length_toBytes]
++    omega
++  on_goal 2 =>
++    simp only [B256.toNat_add, Nat.lo_eq, n32]
++    intro f hf
++    have := hL f hf
++    omega
++  obtain ⟨_, _, inv, run⟩ := key2
++  repeat fmm
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, inv, rfl, rfl⟩
++
++include project in
++theorem decode118G_returned {D : Devm} {a0 a1 ρ p : B256} {B0 : Bytes} {G0 : Prop}
++    (hB0 : B0.length = 32) (inv : PtrInvF M p (⟨a0.toNat, B0, G0⟩ :: L))
++    (hG : ¬ B256.Slt (a1 - a0) (Bytes.toB256 [0x20]) → G0)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: ρ :: S) M G) t_3eec_c118 (.returned D)) :
++    ¬ B256.Slt (a1 - a0) (Bytes.toB256 [0x20]) ∧
++    ∃ (M' : Mem) (G' : Nat), PtrInvF M' p (⟨a0.toNat, B0, G0⟩ :: L) ∧
++      D = St b (Bytes.toB256 B0 :: S) M' G' := by
++  unfold t_3eec_c118 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_s
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have notShort := not_slt_of_sltCheck (B256.eqCheck_ne_zero_iff.mp ok)
++  refine ⟨notShort, ?_⟩
++  have hg := hG notShort
++  unfold t_3efc_c118 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, w, _, _, hf, inv, run⟩ := rpw_mload_ptrF project inv run
++  have hw : w = Bytes.toB256 B0 := hf ⟨a0.toNat, B0, G0⟩ List.mem_cons_self rfl hB0 hg
++  subst hw
++  repeat inv_y
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, inv, rfl⟩
++
++set_option maxHeartbeats 4000000 in
++include project in
++theorem tail55G_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {D : Devm} {c a1 a2 a3 a4 a5 a6 ρ q : B256} (inv : PtrInvF M q L)
++    (hL : ∀ f ∈ L, f.addr + f.bs.length ≤ q.toNat) (lo : 96 ≤ q.toNat)
++    (hq : q.toNat < 2 ^ 240)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (c :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: ρ :: S) M G) t_329f_c55 (.returned D)) :
++    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (q' : B256) (out3 : Bytes),
++      D = St d2 (a2 :: S) M' G' ∧
++      PtrInvF M' q' L ∧ 96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 ∧
++      (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++        ([0x53, 0x96, 0xf4, 0xe8] ++ a1.toBytes ++ a5.toBytes) out3) ∧
++      logWordAt out3 0 = a6 := by
++  nums
++  have nc0 := nc0'
++  unfold t_329f_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_32bd_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  fml40
++  iterate 4 fmc
++  fmsF
++  repeat fmc
++  have hq4 : (Bytes.toB256 [4] + q).toNat = q.toNat + 4 := by
++    rw [toNat_add_of_lt (by rw [n4]; omega), n4]; omega
++  obtain ⟨_, D1, c138, run⟩ := rpw_callRet (g := t_424f_c138) rfl run
++  obtain ⟨M2, _, r, inv, hr, rfl⟩ := encode138G_returned project inv (by simp [B256.length_toBytes]) (by omega) (fun f hf => by have := hL f hf; omega) (by omega) c138
++  unfold t_330d_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  fml40
++  repeat fmc
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d3, call, run⟩ := rpw_next run
++  obtain ⟨flag3, out3, post3, bound3, answered3⟩ := ri_staticcall_bounded fork (project call)
++  have hout3 := hrepS call
++  rw [post3.returnData] at hout3
++  rw [post3.eq_St] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨accepted3, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have hflag3 : flag3 = 1 := by
++    rcases post3.flag with h | h
++    · exact absurd h (by rintro rfl; exact accepted3 rfl)
++    · exact h
++  have answered3 := answered3 hflag3
++  have hrn : r.toNat = q.toNat + 68 := by
++    rw [hr, toNat_add_of_lt (by rw [n64]; omega), n64, toNat_add_of_lt (by rw [n4]; omega), n4]
++    omega
++  have hrq : (r - q).toNat = 68 := by
++    simp only [B256.toNat_sub, Nat.lo_eq]
++    omega
++  have hin3 := inv.read_fact (List.mem_cons_self) trivial (n := 68)
++    (by simp [B256.length_toBytes])
++  rw [hrq] at answered3
++  rw [hin3] at answered3
++  dsimp only at answered3
++  have hsel3 : List.take 4 ((Bytes.toB256 [10, 114, 222, 157] <<<
++      (Bytes.toB256 [227]).toNat).toBytes) = [0x53, 0x96, 0xf4, 0xe8] := by decide
++  rw [hsel3, List.take_of_length_le (by simp [B256.length_toBytes])] at answered3
++  rw [decisionLogWord_mask'] at answered3
++  have ans3 := answered3
++  clear answered3
++  unfold t_3328_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  have hbound3 : out3.length.toB256.toNat = out3.length := B256.toNat_toB256_of_lt bound3
++  have inv := inv.mono (L' := L) (fun f hf => List.mem_cons_of_mem _ hf)
++  obtain ⟨_, _, _, hml, _, inv, run⟩ := rpw_mload_ptrF project
++    ((inv.extends' _).write_reply q.toNat out3 (Bytes.toB256 [0x20]).toNat
++      ⟨lo, fun f hf => Or.inl (by have := hL f hf; omega)⟩) run
++  rw [hml n64] at run
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  rw [post3.returnData] at run
++  repeat inv_y
++  fmsfp
++  obtain ⟨q', inv, hq'⟩ := PtrInvF.hide inv
++  rw [← hq'] at run
++  obtain ⟨b3lo, b3hi⟩ := fp_bump (p := q) (n := out3.length.toB256) hq'
++    (by rw [hbound3]; exact hout3) (by omega)
++  repeat inv_y
++  obtain ⟨_, D2, c118, run⟩ := rpw_callRet (g := t_3eec_c118) rfl run
++  have n20 := n20'
++  have inv0 : PtrInvF _ q' (⟨q.toNat, (out3.take (Bytes.toB256 [0x20]).toNat).sliceD 0 32 0,
++      True ∧ 0 + 32 ≤ (out3.take (Bytes.toB256 [0x20]).toNat).length⟩ :: L) :=
++    (inv.sub_fact (List.mem_cons_self) 0 32).mono (by
++      intro f hf
++      rcases List.mem_cons.mp hf with rfl | hf
++      · exact List.mem_cons_self
++      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hf))
++  have key := decode118G_returned project (sliceD_len _ _ _) inv0 ?_ c118
++  on_goal 2 =>
++    intro hn
++    have h20 := ge_of_not_slt_20 hn
++    rw [add_sub_cancel_left''] at h20
++    rw [hbound3] at h20
++    refine ⟨trivial, ?_⟩
++    simp only [List.length_take, n20]
++    omega
++  obtain ⟨notShort3, M3, _, inv, rfl⟩ := key
++  unfold t_334c_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨ok3, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  have hv := B256.eqCheck_ne_zero_iff.mp ok3
++  rw [n20, sliceD_take_of_le out3 (show 0 + 32 ≤ 32 by omega)] at hv
++  unfold t_336a_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, _, out3, rfl, inv.mono (L' := L) (fun f hf => List.mem_cons_of_mem _ hf),
++    by omega, by omega, ⟨_, ans3⟩, by unfold logWordAt; rw [Nat.mul_zero]; exact hv⟩
++
++set_option maxHeartbeats 4000000 in
++include project in
++theorem tail54G_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {D : Devm} {c a1 a2 a3 a4 a5 a6 ρ q : B256} (inv : PtrInvF M q L)
++    (hL : ∀ f ∈ L, f.addr + f.bs.length ≤ q.toNat) (lo : 96 ≤ q.toNat)
++    (hq : q.toNat < 2 ^ 240)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (c :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: ρ :: S) M G) t_327f_c54 (.returned D)) :
++    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (q' : B256) (out3 : Bytes),
++      D = St d2 (a2 :: S) M' G' ∧
++      PtrInvF M' q' L ∧ 96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 ∧
++      (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++        ([0x53, 0x96, 0xf4, 0xe8] ++ a1.toBytes ++ a5.toBytes) out3) ∧
++      logWordAt out3 0 = a6 := by
++  nums
++  unfold t_327f_c54 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat fmc
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · unfold t_3285_c54 at run
++    repeat fmc
++    fml2
++    repeat fmc
++    exact tail55G_returned project fork hrepS inv hL lo hq run
++  · rw [show cert.prog[55]? = some t_329f_c55 from rfl] at hk
++    cases hk
++    exact tail55G_returned project fork hrepS inv hL lo hq run
++
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+-- 
+2.43.0
+

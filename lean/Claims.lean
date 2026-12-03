@@ -13,6 +13,8 @@ import Blanc.Lift.BrainChain.Board.RuleWalk
 import Blanc.Lift.BrainChain.Board.RulePays
 import Blanc.Lift.BrainChain.Board.AppealWalk
 import Blanc.Lift.BrainChain.Board.AppealPays
+import Blanc.Lift.BrainChain.Board.RulePaysLog
+import Blanc.Lift.BrainChain.Board.AppealLog
 
 /-!
 # The exact statements, pinned
@@ -702,5 +704,125 @@ example {R N : Exec.Deriv}
         PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
           (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) :=
   ruleAppeal_pays_on_ruling pc onCode stack memory selector fork hrep hrepS chain external
+
+-- BrainChain: Board.decisionLogWord
+example : decisionLogWord = Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53, 0xe0, 0x13, 0x7e,
+    0x45, 0xc8, 0xba, 0xc1, 0x01, 0x88, 0x02, 0xad, 0x36, 0x06, 0x0c, 0xdd, 0xa3, 0xb1, 0x59, 0xf0] :=
+  rfl
+
+-- BrainChain: Board.decisionLogAdr
+example : decisionLogAdr = decisionLogWord.toAdr := rfl
+
+-- BrainChain: Board.logWordAt
+example (out : Bytes) (k : Nat) : logWordAt out k = Bytes.toB256 (out.sliceD (32 * k) 32 0) := rfl
+
+-- BrainChain: Board.confidenceOf
+example (w : B256) : confidenceOf w = w &&& Bytes.toB256 [255, 255] := rfl
+
+-- BrainChain: Board.thresholdOf
+example (w : B256) : thresholdOf w =
+    Bytes.toB256 [255, 255] &&& (w / Bytes.toB256 [1] <<< (Bytes.toB256 [208]).toNat) := rfl
+
+-- BrainChain: Board.RulingFlag
+example (sevm : Sevm) (d3 : Devm) (tid : B256) (out : Bytes) (pay : B256) :
+    RulingFlag sevm d3 tid out pay ↔
+      (confidenceOf (logWordAt out 4) <
+          thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∧
+        pay = acceptedOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1]))) ∨
+      (¬ confidenceOf (logWordAt out 4) <
+          thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∧
+        pay = B256.eqCheck (Bytes.toB256 [1]) (logWordAt out 3)) := Iff.rfl
+
+-- BrainChain: Board.req148F_returned
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256}
+    (fork : CoveredFork sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    {D : Devm} {x0 x1 x2 x3 ρ p : B256} (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
+    (hp : p.toNat < 2 ^ 239)
+    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_307c_c148
+      (.returned D)) :
+    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q : B256) (out1 out2 : Bytes),
+      D = St d2 (r :: S) M' G' ∧
+      PtrInvF M' q [⟨r.toNat + 0x60, (logWordAt out2 3).toBytes, True⟩,
+        ⟨r.toNat + 0x80, (logWordAt out2 4).toBytes, True⟩] ∧
+      96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 203 ∧ 0xc0 ≤ out2.length ∧ r.toNat < 2 ^ 250 ∧
+      addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+      (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+      (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ x3.toBytes) out2) ∧
+      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
+        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ x2.toBytes) out3) ∧ logWordAt out3 0 = x3 :=
+  req148F_returned project fork hrepS inv lo hp run
+
+-- BrainChain: Board.rule_pays_on_ruling_by_log
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = ruleSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call → ∃ (d3 d4 : Devm) (pay : B256) (out1 out2 : Bytes),
+      RulingFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
+      PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+      0xc0 ≤ out2.length ∧ addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+      (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+      (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
+        ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
+      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
+        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
+        logWordAt out3 0 = Sevm.argWord R.sevm 1 :=
+  rule_pays_on_ruling_by_log pc onCode stack memory selector fork hrep hrepS chain external
+
+-- BrainChain: Board.flipOf
+example (ans pays : B256) : flipOf ans pays =
+    B256.eqCheck (B256.eqCheck (B256.eqCheck ans (Bytes.toB256 [1]))
+      (B256.eqCheck (B256.eqCheck pays 0) 0)) 0 := rfl
+
+-- BrainChain: Board.AppealFlag
+example (sevm : Sevm) (d3 : Devm) (tid : B256) (out : Bytes) (pay : B256) :
+    AppealFlag sevm d3 tid out pay ↔
+      (¬ confidenceOf (logWordAt out 4) <
+          thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∧
+        flipOf (logWordAt out 3) (ruledOf (d3.getStorVal sevm.currentTarget
+          (mapSlot tid (Bytes.toB256 [11])))) ≠ 0 ∧
+        pay = B256.eqCheck (ruledOf (d3.getStorVal sevm.currentTarget
+          (mapSlot tid (Bytes.toB256 [11])))) 0) ∨
+      ((confidenceOf (logWordAt out 4) <
+          thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∨
+        flipOf (logWordAt out 3) (ruledOf (d3.getStorVal sevm.currentTarget
+          (mapSlot tid (Bytes.toB256 [11])))) = 0) ∧
+        pay = ruledOf (d3.getStorVal sevm.currentTarget (mapSlot tid (Bytes.toB256 [11])))) := Iff.rfl
+
+-- BrainChain: Board.ruleAppeal_pays_on_ruling_by_log
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = ruleAppealSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call →
+      ∃ (out1 out2 : Bytes), 0xc0 ≤ out2.length ∧
+        addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+        (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+        (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
+          ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
+        (∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
+          ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
+          logWordAt out3 0 = Sevm.argWord R.sevm 1) ∧
+        ((∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
+            (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+          ∃ (d3 d4 : Devm) (pay : B256),
+            AppealFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
+            PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+              (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) :=
+  ruleAppeal_pays_on_ruling_by_log pc onCode stack memory selector fork hrep hrepS chain external
 
 end Blanc.Lift.BrainChain.Board

@@ -13,6 +13,9 @@ import Blanc.Lift.BrainChain.Board.RuleWalk
 import Blanc.Lift.BrainChain.Board.RulePays
 import Blanc.Lift.BrainChain.Board.AppealWalk
 import Blanc.Lift.BrainChain.Board.AppealPays
+import Blanc.Lift.BrainChain.Board.RulingLog
+import Blanc.Lift.BrainChain.Board.RulePaysLog
+import Blanc.Lift.BrainChain.Board.AppealLog
 
 /-!
 # Axioms behind every headline theorem
@@ -68,3 +71,6 @@ import Blanc.Lift.BrainChain.Board.AppealPays
 #print axioms Blanc.Lift.BrainChain.Board.bond114_gen_returned
 #print axioms Blanc.Lift.BrainChain.Board.rule_pays_on_ruling
 #print axioms Blanc.Lift.BrainChain.Board.ruleAppeal_pays_on_ruling
+#print axioms Blanc.Lift.BrainChain.Board.req148F_returned
+#print axioms Blanc.Lift.BrainChain.Board.rule_pays_on_ruling_by_log
+#print axioms Blanc.Lift.BrainChain.Board.ruleAppeal_pays_on_ruling_by_log

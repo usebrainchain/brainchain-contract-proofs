@@ -1,0 +1,562 @@
+From 982866f6d4cb33f57f60ddc07ae77590c4bb2c3b Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Thu, 3 Dec 2026 22:40:00 +0000
+Subject: [PATCH 2/2] brainchain: an appealed ruling pays only as the
+ DecisionLog's second record for the task says
+
+The settlement flag of an appealed ruling is stated as a function of the record the log returned for the second ruling: the standing flag, reversed exactly when the confidence reaches the task's threshold and the answer disagrees with it. The run made the same three successful static calls to the log, with their calldata.
+---
+ Blanc/Lift/BrainChain/Board/AppealLog.lean | 541 +++++++++++++++++++++
+ 1 file changed, 541 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/AppealLog.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/AppealLog.lean b/Blanc/Lift/BrainChain/Board/AppealLog.lean
+new file mode 100644
+index 0000000..9d4c6d7
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/AppealLog.lean
+@@ -0,0 +1,541 @@
++import Blanc.Lift.BrainChain.Board.RulePaysLog
++import Blanc.Lift.BrainChain.Board.AppealPays
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- Whether a confident second ruling overturns the standing one: the record's answer word is `1`
++differently from the standing ruling's flag `pays` (as `eq` reports it, `0` when they differ). -/
++def flipOf (ans pays : B256) : B256 :=
++  B256.eqCheck (B256.eqCheck (B256.eqCheck ans (Bytes.toB256 [1]))
++    (B256.eqCheck (B256.eqCheck pays 0) 0)) 0
++
++/-- **The settlement flag of an appealed ruling as a function of the DecisionLog's record.**  A
++second ruling below the task's threshold leaves the standing ruling's flag (`pays`, byte 18 of the
++appeal record) as it was; at or above it, the flag is reversed exactly when the record's answer word
++and the standing flag disagree. -/
++def AppealFlag (sevm : Sevm) (d3 : Devm) (tid : B256) (out : Bytes) (pay : B256) : Prop :=
++  (¬ confidenceOf (logWordAt out 4) <
++      thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∧
++    flipOf (logWordAt out 3) (ruledOf (d3.getStorVal sevm.currentTarget (mapSlot tid (Bytes.toB256 [11])))) ≠ 0 ∧
++    pay = B256.eqCheck (ruledOf (d3.getStorVal sevm.currentTarget (mapSlot tid (Bytes.toB256 [11])))) 0) ∨
++  ((confidenceOf (logWordAt out 4) <
++      thresholdOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [7])) ∨
++    flipOf (logWordAt out 3) (ruledOf (d3.getStorVal sevm.currentTarget (mapSlot tid (Bytes.toB256 [11])))) = 0) ∧
++    pay = ruledOf (d3.getStorVal sevm.currentTarget (mapSlot tid (Bytes.toB256 [11]))))
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf}
++
++
++include project in
++/-- The flags of `ruleAppeal` (entry 9), then entry 10. -/
++theorem ent9F_calls (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {w0 w1 w2 w3 w4 w5 w6 w7 ρ q : B256} (inv : PtrInv M q) (lo : 96 ≤ q.toNat)
++    (hq : q.toNat < 2 ^ 249)
++    (run : Reach P cert.prog sevm
++      ⟨St b (w0 :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: w7 :: ρ :: S) M G, t_0ec4_c9, []⟩ T)
++    (hT : AtExec T) :
++    (∃ f, T.f = .next (.exec .call) f) →
++      (∃ b' : Devm, BondOutcome sevm b' T.d w5 w4) ∨ ∃ (d3' : Devm) (pay : B256),
++        ((w0 = 0 ∧ pay = ruledOf (b.getStorVal sevm.currentTarget w4)) ∨
++          (w0 ≠ 0 ∧ pay = B256.eqCheck (ruledOf (b.getStorVal sevm.currentTarget w4)) 0)) ∧
++        PayOutcome sevm T.d w5 pay (d3'.getStorVal sevm.currentTarget (w5 + Bytes.toB256 [1])) := by
++  unfold t_0ec4_c9 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb (ri_swap rfl)
++  rqb ri_pop
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_push
++  rcases rr_branch run hT with ⟨hb0, _, run⟩ | ⟨hb1, _, run⟩
++  · unfold t_0ecd_c9 at run
++    rqb (ri_dup rfl)
++    rqb (ri_sload fork.shanghaiOnwards)
++    rqb ri_push
++    rqb ri_push
++    rqb ri_shl
++    rqb (ri_swap rfl)
++    rqb ri_div
++    rqb ri_push
++    rqb ri_and
++    rqb ri_push
++    obtain ⟨_, _, entry, run⟩ := rr_jump run hT
++    rw [show cert.prog[10]? = some t_0eeb_c10 from rfl] at entry
++    cases entry
++    have key := ent10_calls project fork hrep hrepS inv lo hq run hT
++    intro hc
++    rcases key hc with h | ⟨d3', h⟩
++    · exact Or.inl h
++    · exact Or.inr ⟨d3', _, Or.inl ⟨hb0, rfl⟩, h⟩
++  · unfold t_0edd_c9 at run
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb (ri_dup rfl)
++    rqb (ri_sload fork.shanghaiOnwards)
++    rqb ri_push
++    rqb ri_push
++    rqb ri_shl
++    rqb (ri_swap rfl)
++    rqb ri_div
++    rqb ri_push
++    rqb ri_and
++    rqb ri_iszero
++    have key := ent10_calls project fork hrep hrepS inv lo hq run hT
++    intro hc
++    rcases key hc with h | ⟨d3', h⟩
++    · exact Or.inl h
++    · exact Or.inr ⟨d3', _, Or.inr ⟨hb1, rfl⟩, h⟩
++
++include project in
++/-- The body of `ruleAppeal` (entry 93). -/
++theorem appeal93F_calls (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {dd tid ρ : B256}
++    (run : Reach P cert.prog sevm ⟨St b (dd :: tid :: ρ :: S) freeMem G, t_0d83_c93, []⟩ T)
++    (hT : AtExec T) :
++    (∃ f, T.f = .next (.exec .call) f) →
++      ∃ (out1 out2 : Bytes), 0xc0 ≤ out2.length ∧
++        addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
++        (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++        (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ dd.toBytes) out2) ∧
++        (∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++          ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
++          logWordAt out3 0 = dd) ∧
++        ((∃ b' : Devm, BondOutcome sevm b' T.d (taskSlot tid) (mapSlot tid (Bytes.toB256 [11]))) ∨
++          ∃ (d3 d4 : Devm) (pay : B256),
++            AppealFlag sevm d3 tid out2 pay ∧
++            PayOutcome sevm T.d (taskSlot tid) pay
++              (d4.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1]))) := by
++  have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
++      K = [] → Reach P cert.prog sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  unfold t_0d83_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb ri_push
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [143]) (g := t_2b7c_c143) (by decide +kernel) rfl
++    (by decide) run hT
++  obtain ⟨_, rfl⟩ := enter143_returned project fork callee
++  unfold t_0d8b_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_push
++  rqb ri_and
++  rqb ri_iszero
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  unfold t_0db6_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb (ri_dup rfl)
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rqb ri_push
++  rqb ri_push
++  rqb (ri_swap rfl)
++  rqb (ri_dup rfl)
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb (ri_dup rfl)
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  rw [scratch_hash10] at run
++  rqb ri_push
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  rw [scratch_hash_second] at run
++  rqb ri_push
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_push
++  rqb ri_and
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_gt
++  rqb ri_iszero
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (Reach.false_of_execFree (E := [159]) (by decide +kernel) run hT (by decide +kernel)
++      (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
++  unfold t_0df0_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_eq
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  unfold t_0e0e_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb (ri_swap rfl)
++  rqb ri_push
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb ri_sub
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb (ri_dup rfl)
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb (ri_dup rfl)
++  rqb ri_and
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_and
++  rqb ri_push
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [109, 29, 169]) (g := t_3e98_c109)
++    (by decide +kernel) rfl (by decide) run hT
++  obtain ⟨_, _, rfl⟩ := add109_returned project callee
++  unfold t_0e3a_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_timestamp
++  rqb ri_gt
++  rqb ri_iszero
++  rqb ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  unfold t_0e5a_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb (ri_dup rfl)
++  rqb ri_push
++  rqb ri_add
++  rqb ri_push
++  rqb (ri_swap rfl)
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb (ri_swap rfl)
++  rqb ri_push
++  rqb ri_exp
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb ri_push
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb ri_sub
++  rqb ri_and
++  rqb ri_push
++  obtain ⟨_, g148, _, hk, pop, inside | ⟨D, callee, run⟩⟩ := Reach.call run hT
++  · obtain ⟨T', r', hT'⟩ := inside
++    rw [show cert.prog[148]? = some t_307c_c148 from rfl] at hk
++    cases hk
++    obtain ⟨-, e⟩ := St.of_pop1 pop
++    obtain ⟨f, hf⟩ := req148_inside (e ▸ r') (by have := hT; rw [hT'] at this; exact this)
++    intro ⟨f2, hf2⟩
++    rw [hT'] at hf2
++    have h23 : T'.f = SFunc.next (Ninst.exec Xinst.call) f2 := hf2
++    exact absurd (h23.symm.trans hf) (by intro h; injection h with h1; injection h1 with h2; cases h2)
++  rw [show cert.prog[148]? = some t_307c_c148 from rfl] at hk
++  cases hk
++  obtain ⟨-, e⟩ := St.of_pop1 pop
++  obtain ⟨d2, M', G', r, q, out1, out2, rfl, inv', lo', hi', hlen, hr250, hcl, ans1, ans2, out3, s3, ans3, hv3⟩ :=
++    req148F_returned project fork hrepS (ptrInv_scratch2 _ _ _) (by decide) (by decide) (e ▸ callee)
++  unfold t_0e7f_c93 at run
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  rqb (ri_sload fork.shanghaiOnwards)
++  rqb ri_push
++  rqb (ri_dup rfl)
++  rqb ri_add
++  have h128 : (128 : B256).toNat = 128 := by decide
++  have hq3 : q.toNat < 2 ^ 249 := by omega
++  obtain ⟨_, w1, _, _, hf1, inv', run⟩ := rr_mload_ptrF project inv' run hT
++  have hw1 : w1 = logWordAt out2 4 := by
++    have := hf1 ⟨r.toNat + 128, (logWordAt out2 4).toBytes, True⟩ (by simp)
++      (by rw [toNat_add_of_lt (by rw [n128']; omega), n128']) (by simp [B256.length_toBytes]) trivial
++    rw [this, B256.toB256_toBytes]
++  subst hw1
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb ri_pop
++  rqb ri_push
++  rqb ri_push
++  rqb ri_push
++  rqb ri_shl
++  rqb (ri_swap rfl)
++  rqb (ri_swap rfl)
++  rqb ri_div
++  rqb (ri_dup rfl)
++  rqb ri_and
++  rqb (ri_swap rfl)
++  rqb ri_and
++  rqb ri_lt
++  rqb (ri_dup rfl)
++  rqb ri_iszero
++  rqb (ri_swap rfl)
++  rqb ri_push
++  rqb (ri_swap rfl)
++  rqb (ri_dup rfl)
++  rqb (ri_swap rfl)
++  rqb ri_push
++  rcases rr_branchTo run hT with ⟨hq0, _, run⟩ | ⟨hq1, g, _, hk, run⟩
++  · unfold t_0ea8_c93 at run
++    rqb ri_pop
++    rqb (ri_dup rfl)
++    rqb (ri_sload fork.shanghaiOnwards)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_add
++    obtain ⟨_, w2, _, _, hf2, inv'', run⟩ := rr_mload_ptrF project inv' run hT
++    have hw2 : w2 = logWordAt out2 3 := by
++      have := hf2 ⟨r.toNat + 96, (logWordAt out2 3).toBytes, True⟩ (by simp)
++        (by rw [toNat_add_of_lt (by rw [n96']; omega), n96']) (by simp [B256.length_toBytes]) trivial
++      rw [this, B256.toB256_toBytes]
++    subst hw2
++    rqb ri_push
++    rqb ri_push
++    rqb ri_shl
++    rqb (ri_swap rfl)
++    rqb (ri_swap rfl)
++    rqb ri_div
++    rqb ri_push
++    rqb ri_and
++    rqb ri_iszero
++    rqb ri_iszero
++    rqb ri_push
++    rqb (ri_swap rfl)
++    rqb (ri_swap rfl)
++    rqb ri_eq
++    rqb ri_eq
++    rqb ri_iszero
++    have key := ent9F_calls project fork hrep hrepS inv''.toPtrInv lo' hq3 run hT
++    intro hc
++    rcases key hc with h | ⟨d3', pay, hp, h⟩
++    · exact ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inl h⟩
++    · refine ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inr ⟨d2, d3', pay, ?_, h⟩⟩
++      have hnl := B256.not_lt_of_ltCheck_eq_zero hq0
++      rcases hp with ⟨h0, hpay⟩ | ⟨h0, hpay⟩
++      · right
++        refine ⟨Or.inr ?_, ?_⟩
++        · simpa only [flipOf, ruledOf, getStorVal_afterSload] using h0
++        · simpa only [ruledOf, getStorVal_afterSload] using hpay
++      · left
++        refine ⟨?_, ?_, ?_⟩
++        · simpa only [confidenceOf, thresholdOf] using hnl
++        · simpa only [flipOf, ruledOf, getStorVal_afterSload] using h0
++        · simpa only [ruledOf, getStorVal_afterSload] using hpay
++  · rw [show cert.prog[9]? = some t_0ec4_c9 from rfl] at hk
++    cases hk
++    have key := ent9F_calls project fork hrep hrepS inv'.toPtrInv lo' hq3 run hT
++    intro hc
++    rcases key hc with h | ⟨d3', pay, hp, h⟩
++    · exact ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inl h⟩
++    · refine ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inr ⟨d2, d3', pay, ?_, h⟩⟩
++      have hl := B256.lt_of_ltCheck_ne_zero hq1
++      rcases hp with ⟨h0, hpay⟩ | ⟨h0, hpay⟩
++      · right
++        refine ⟨Or.inl ?_, ?_⟩
++        · simpa only [confidenceOf, thresholdOf] using hl
++        · simpa only [ruledOf, getStorVal_afterSload] using hpay
++      · exact absurd (B256.eqCheck_eq_zero_iff.mpr hq1) h0
++
++end Walk
++
++
++set_option maxRecDepth 100000 in
++set_option maxHeartbeats 3000000 in
++/-- **An appealed ruling pays only as the DecisionLog's second record says.**  In a
++`ruleAppeal(id, decisionId)` frame that starts at `pc = 0` with the board's code, every `CALL` any run
++executes (prefix reach, no success premise) is either the transfer of the appeal bond (`BondOutcome`:
++the amount is the low 16 bytes of the appeal record's third word, the recipient one of four addresses
++the board stored) or a settlement of the task (`PayOutcome`) for a flag that is a function of the
++record the DecisionLog returned (`AppealFlag`): the standing ruling's flag, reversed exactly when the
++confidence reaches the task's threshold and the record's answer disagrees with it. The run made two
++successful `STATICCALL`s to the DecisionLog at `decisionLogAdr`, `brain()` (whose reply is the caller)
++and `get(decisionId)`. The bounty is the one the board stored when the settlement began; the history of
++the stored words, the third `STATICCALL` and the choice of the bond's recipient are not claimed.
++Premises: every reply to a `CALL` or `STATICCALL` is shorter than `2 ^ 200` bytes. -/
++theorem ruleAppeal_pays_on_ruling_by_log {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = ruleAppealSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call →
++      ∃ (out1 out2 : Bytes), 0xc0 ≤ out2.length ∧
++        addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
++        (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++        (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
++          ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
++        (∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
++          ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
++          logWordAt out3 0 = Sevm.argWord R.sevm 1) ∧
++        ((∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
++            (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
++          ∃ (d3 d4 : Devm) (pay : B256),
++            AppealFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
++            PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
++              (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) := by
++  have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
++    unfold Sevm.argWord
++    congr 1
++  rw [arg]
++  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
++  have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
++  have hd : (κ.conf N.devm).d = N.devm := rfl
++  have hf : (κ.conf N.devm).f = .next (.exec x) g := tree
++  generalize κ.conf N.devm = T at reach hT hd hf
++  have start : (Cursor.start cert).conf R.devm =
++      ⟨St R.devm [] Mem.empty R.devm.gasLeft, t_0000_c0, []⟩ := by
++    rw [← St.self stack memory]
++    rfl
++  rw [start] at reach
++  have run := reach
++  clear reach
++  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
++      ruleAppealSelector := by
++    rw [← selector, show Bytes.toB256 [] = 0 by decide,
++      show (Bytes.toB256 [0xe0]).toNat = 224 by decide]
++    rfl
++  rr_x
++  rr_x
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rw [show Mem.empty.write (Bytes.toB256 [0x40]).toNat (Bytes.toB256 [0x80]).toBytes = freeMem by
++    rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
++    at run
++  have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
++      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_callvalue (project step)
++  rr_by (ri_dup rfl)
++  rr_by ri_iszero
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_by ri_pop
++  rr_by ri_push
++  rr_by ri_calldatasize
++  rr_by ri_lt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  swap
++  · exact (revert rfl rfl run).elim
++  rr_by ri_push
++  rr_by ri_calldataload
++  rr_by ri_push
++  rr_by ri_shr
++  rw [hsel] at run
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brt
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brt
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brt
++  rw [show cert.prog[241]? = some t_03cb_c241 from rfl] at entry
++  cases entry
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_x
++  rr_x
++  rr_x
++  rr_x
++  rr_x
++  obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [68]) (g := t_39f0_c68) (by decide +kernel) rfl
++    (by decide) run hT
++  obtain ⟨_, rfl⟩ := decode68_returned project callee
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_x
++  obtain ⟨_, T', inner, rfl⟩ := rr_callInto (E := []) (g := t_0d83_c93) (by decide) rfl
++    (by decide) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]) run hT
++  clear run
++  have run := inner
++  clear inner
++  replace hT := AtExec.below.mp hT
++  intro hx
++  subst hx
++  have key := appeal93F_calls project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++    run hT ⟨g, hf⟩
++  have e11 : Bytes.toB256 [11] = 11 := by decide
++  rw [e11] at key
++  rw [← hd]
++  exact key
++
++
++end Blanc.Lift.BrainChain.Board
+-- 
+2.43.0
+
