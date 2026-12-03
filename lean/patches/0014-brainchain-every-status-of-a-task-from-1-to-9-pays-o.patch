@@ -1,0 +1,654 @@
+From 539d1551a43d7b4ce144e312a8e2c2eb502a81fc Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Wed, 2 Dec 2026 12:25:52 +0000
+Subject: [PATCH] brainchain: every status of a task from 1 to 9 pays only as
+ its stored flag allows
+
+---
+ Blanc/Lift/BrainChain/Board/FinalizeAll.lean  |  83 +++
+ .../BrainChain/Board/FinalizeSettled.lean     | 543 ++++++++++++++++++
+ 2 files changed, 626 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/FinalizeAll.lean
+ create mode 100644 Blanc/Lift/BrainChain/Board/FinalizeSettled.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/FinalizeAll.lean b/Blanc/Lift/BrainChain/Board/FinalizeAll.lean
+new file mode 100644
+index 0000000..2c3272f
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/FinalizeAll.lean
+@@ -0,0 +1,83 @@
++import Blanc.Lift.BrainChain.Board.FinalizeSettled
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- **A task is paid only on acceptance.**  For a `finalize(id)` frame whose task is stored in any status
++from 1 to 9, every `CALL` any run of it executes is one of these, by the stored status: for Open,
++Hired and Submitted (1 to 3), the release call to the staking contract or the refund to the poster;
++for Graded and Disputed (4, 5), the release, the refund when the stored accepted flag is zero, or the
++fee and payee transfers when it is not; for Ruled (8), the same on the stored ruling flag; for
++Appealed (9), the appeal bond's transfer to the appellant or the settlement's calls. Settled tasks (6, 7)
++make no call. -/
++theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = finalizeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
++    (apart11 : mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0)
++    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∨
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
++    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call →
++      (((statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
++        statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
++        statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3) ∧
++        (ReleaseCall N.devm ∨
++          TransferAt N.devm tokenWord
++            (addrMask &&& N.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0)))
++            (mask128 &&& R.devm.getStorVal R.sevm.currentTarget
++              (taskSlot (Sevm.argWord R.sevm 0) + 1)))) ∨
++      ((statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∨
++        statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5) ∧
++        PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
++          (acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)))
++          (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) ∨
++      (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∧
++        PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
++          (ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)))
++          (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) ∨
++      (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
++        AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
++          (mapSlot (Sevm.argWord R.sevm 0) 11))) := by
++  intro hx
++  rcases hstatus with h | h | h | h | h | h | h | h | h
++  · exact Or.inl ⟨Or.inl h, finalize_refunds_poster pc onCode stack memory selector fork apart
++      (Or.inl h) chain external hx⟩
++  · exact Or.inl ⟨Or.inr (Or.inl h), finalize_refunds_poster pc onCode stack memory selector fork
++      apart (Or.inr (Or.inl h)) chain external hx⟩
++  · exact Or.inl ⟨Or.inr (Or.inr h), finalize_refunds_poster pc onCode stack memory selector fork
++      apart (Or.inr (Or.inr h)) chain external hx⟩
++  · exact Or.inr (Or.inl ⟨Or.inl h, finalize_pays_graded pc onCode stack memory selector fork apart h
++      hrep hrepS chain external hx⟩)
++  · exact Or.inr (Or.inl ⟨Or.inr h, finalize_pays_disputed pc onCode stack memory selector fork apart h
++      hrep hrepS chain external hx⟩)
++  · exact (finalize_no_call_status6 pc onCode stack memory selector fork apart h chain external hx).elim
++  · exact (finalize_no_call_status7 pc onCode stack memory selector fork apart h chain external hx).elim
++  · exact Or.inr (Or.inr (Or.inl ⟨h, finalize_pays_ruled pc onCode stack memory selector fork apart h
++      apart11 hrep hrepS chain external hx⟩))
++  · exact Or.inr (Or.inr (Or.inr ⟨h, finalize_pays_appealed pc onCode stack memory selector fork apart h
++      hrep hrepS chain external hx⟩))
++
++end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/FinalizeSettled.lean b/Blanc/Lift/BrainChain/Board/FinalizeSettled.lean
+new file mode 100644
+index 0000000..50b9129
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/FinalizeSettled.lean
+@@ -0,0 +1,543 @@
++import Blanc.Lift.BrainChain.Board.FinalizeAppealed
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++set_option maxRecDepth 100000 in
++set_option maxHeartbeats 1500000 in
++theorem finalize_no_call_status6 {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = finalizeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
++    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call → False := by
++  have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
++    unfold Sevm.argWord
++    congr 1
++  rw [arg] at apart hstatus
++  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
++  have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
++  have hd : (κ.conf N.devm).d = N.devm := rfl
++  have hf : (κ.conf N.devm).f = .next (.exec x) g := tree
++  generalize κ.conf N.devm = T at reach hT hd hf
++  have start : (Cursor.start cert).conf R.devm =
++      ⟨St R.devm [] Mem.empty R.devm.gasLeft, t_0000_c0, []⟩ := by
++    rw [← St.self stack memory]
++    rfl
++  rw [start] at reach
++  have run := reach
++  clear reach
++  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
++      finalizeSelector := by
++    rw [← selector, show Bytes.toB256 [] = 0 by decide,
++      show (Bytes.toB256 [0xe0]).toNat = 224 by decide]
++    rfl
++  rr_x
++  rr_x
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rw [show Mem.empty.write (Bytes.toB256 [0x40]).toNat (Bytes.toB256 [0x80]).toBytes = freeMem by
++    rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
++    at run
++  have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
++      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_callvalue (project step)
++  rr_by (ri_dup rfl)
++  rr_by ri_iszero
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_by ri_pop
++  rr_by ri_push
++  rr_by ri_calldatasize
++  rr_by ri_lt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  swap
++  · exact (revert rfl rfl run).elim
++  rr_by ri_push
++  rr_by ri_calldataload
++  rr_by ri_push
++  rr_by ri_shr
++  rw [hsel] at run
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brt
++  · rw [show cert.prog[244]? = some t_0262_c244 from rfl] at entry
++    cases entry
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_by ri_push
++    rr_by ri_push
++    rr_by ri_calldatasize
++    rr_by ri_push
++    rr_by ri_push
++    obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [72]) (g := t_38a3_c72) (by decide +kernel) rfl (by decide) run hT
++    obtain ⟨_, rfl⟩ := uint72_returned project callee
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_x
++    obtain ⟨_, T', inner, rfl⟩ := rr_callInto (E := []) (g := t_0883_c96) (by decide) rfl
++      (by decide) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]) run hT
++    clear run
++    have run := inner
++    clear inner
++    replace hT := AtExec.below.mp hT
++    have revert' : ∀ {d : Devm} {f : SFunc}, f.execFreeIn [] = true →
++        Reach (StepIn R) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
++      Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [List.not_mem_nil,
++        IsEmpty.forall_iff, implies_true])
++    unfold t_0883_c96 at run
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_x
++    rr_x
++    obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [143]) (g := t_2b7c_c143) (by decide +kernel) rfl
++      (by decide) run hT
++    obtain ⟨_, rfl⟩ := enter143_returned project fork callee
++    unfold t_088b_c96 at run
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_x
++    rr_x
++    rr_x
++    obtain ⟨_, step, run⟩ := rr_next run hT
++    obtain ⟨_, rfl⟩ := ri_mstore (project step)
++    rr_x
++    rr_x
++    obtain ⟨_, step, run⟩ := rr_next run hT
++    obtain ⟨_, rfl⟩ := ri_mstore (project step)
++    rr_x
++    rr_x
++    obtain ⟨_, step, run⟩ := rr_next run hT
++    obtain ⟨_, rfl⟩ := ri_keccak (project step)
++    rw [scratch_hash10] at run
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_add
++    rqb (ri_sload fork.shanghaiOnwards)
++    rqb ri_push
++    rqb ri_push
++    rqb ri_shl
++    rqb (ri_swap rfl)
++    rqb ri_div
++    rqb ri_push
++    rqb ri_and
++    have two : Bytes.toB256 [0x02] = 2 := by decide
++    have zero : Bytes.toB256 [] = 0 := by decide
++    have apart' : (0 : B256) ≠ taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1] :=
++      fun h => apart h.symm
++    have hw : (afterSstore R.sevm (afterSload R.sevm R.devm (Bytes.toB256 [])) (Bytes.toB256 [])
++        (Bytes.toB256 [2])).getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1]) =
++        R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1]) := by
++      rw [zero, getStorVal_afterSstore_ne apart', getStorVal_afterSload]
++    rw [hw] at run
++    generalize hs : Bytes.toB256 [255] &&& (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1]) /
++        Bytes.toB256 [1] <<< (Bytes.toB256 [192]).toNat) = s at run
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    have hdef : s = statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + 1)) := hs.symm
++    rw [← hdef] at hstatus
++    have h := hstatus
++    subst hstatus
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_eq
++    rqb (ri_dup rfl)
++    rqb ri_push
++    brt
++    rqb ri_pop
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_eq
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    exact (Reach.false_of_execFree (E := []) (by decide) run hT (by decide)
++      (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
++
++set_option maxRecDepth 100000 in
++set_option maxHeartbeats 1500000 in
++theorem finalize_no_call_status7 {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = finalizeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
++    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call → False := by
++  have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
++    unfold Sevm.argWord
++    congr 1
++  rw [arg] at apart hstatus
++  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
++  have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
++  have hd : (κ.conf N.devm).d = N.devm := rfl
++  have hf : (κ.conf N.devm).f = .next (.exec x) g := tree
++  generalize κ.conf N.devm = T at reach hT hd hf
++  have start : (Cursor.start cert).conf R.devm =
++      ⟨St R.devm [] Mem.empty R.devm.gasLeft, t_0000_c0, []⟩ := by
++    rw [← St.self stack memory]
++    rfl
++  rw [start] at reach
++  have run := reach
++  clear reach
++  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
++      finalizeSelector := by
++    rw [← selector, show Bytes.toB256 [] = 0 by decide,
++      show (Bytes.toB256 [0xe0]).toNat = 224 by decide]
++    rfl
++  rr_x
++  rr_x
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  rw [show Mem.empty.write (Bytes.toB256 [0x40]).toNat (Bytes.toB256 [0x80]).toBytes = freeMem by
++    rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
++    at run
++  have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
++      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++    Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
++      IsEmpty.forall_iff, implies_true])
++  obtain ⟨_, step, run⟩ := rr_next run hT
++  obtain ⟨_, rfl⟩ := ri_callvalue (project step)
++  rr_by (ri_dup rfl)
++  rr_by ri_iszero
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · exact (revert rfl rfl run).elim
++  obtain ⟨_, run⟩ := rr_dest run hT
++  rr_by ri_pop
++  rr_by ri_push
++  rr_by ri_calldatasize
++  rr_by ri_lt
++  rr_by ri_push
++  rcases rr_branch run hT with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  swap
++  · exact (revert rfl rfl run).elim
++  rr_by ri_push
++  rr_by ri_calldataload
++  rr_by ri_push
++  rr_by ri_shr
++  rw [hsel] at run
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_gt
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brz
++  try (obtain ⟨_, run⟩ := rr_dest run hT)
++  rr_by (ri_dup rfl)
++  rr_by ri_push
++  rr_by ri_eq
++  rr_by ri_push
++  brt
++  · rw [show cert.prog[244]? = some t_0262_c244 from rfl] at entry
++    cases entry
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_by ri_push
++    rr_by ri_push
++    rr_by ri_calldatasize
++    rr_by ri_push
++    rr_by ri_push
++    obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [72]) (g := t_38a3_c72) (by decide +kernel) rfl (by decide) run hT
++    obtain ⟨_, rfl⟩ := uint72_returned project callee
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_x
++    obtain ⟨_, T', inner, rfl⟩ := rr_callInto (E := []) (g := t_0883_c96) (by decide) rfl
++      (by decide) (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]) run hT
++    clear run
++    have run := inner
++    clear inner
++    replace hT := AtExec.below.mp hT
++    have revert' : ∀ {d : Devm} {f : SFunc}, f.execFreeIn [] = true →
++        Reach (StepIn R) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
++      Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [List.not_mem_nil,
++        IsEmpty.forall_iff, implies_true])
++    unfold t_0883_c96 at run
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_x
++    rr_x
++    obtain ⟨_, D, callee, run⟩ := rr_callOver (E := [143]) (g := t_2b7c_c143) (by decide +kernel) rfl
++      (by decide) run hT
++    obtain ⟨_, rfl⟩ := enter143_returned project fork callee
++    unfold t_088b_c96 at run
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rr_x
++    rr_x
++    rr_x
++    obtain ⟨_, step, run⟩ := rr_next run hT
++    obtain ⟨_, rfl⟩ := ri_mstore (project step)
++    rr_x
++    rr_x
++    obtain ⟨_, step, run⟩ := rr_next run hT
++    obtain ⟨_, rfl⟩ := ri_mstore (project step)
++    rr_x
++    rr_x
++    obtain ⟨_, step, run⟩ := rr_next run hT
++    obtain ⟨_, rfl⟩ := ri_keccak (project step)
++    rw [scratch_hash10] at run
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_add
++    rqb (ri_sload fork.shanghaiOnwards)
++    rqb ri_push
++    rqb ri_push
++    rqb ri_shl
++    rqb (ri_swap rfl)
++    rqb ri_div
++    rqb ri_push
++    rqb ri_and
++    have two : Bytes.toB256 [0x02] = 2 := by decide
++    have zero : Bytes.toB256 [] = 0 := by decide
++    have apart' : (0 : B256) ≠ taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1] :=
++      fun h => apart h.symm
++    have hw : (afterSstore R.sevm (afterSload R.sevm R.devm (Bytes.toB256 [])) (Bytes.toB256 [])
++        (Bytes.toB256 [2])).getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1]) =
++        R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1]) := by
++      rw [zero, getStorVal_afterSstore_ne apart', getStorVal_afterSload]
++    rw [hw] at run
++    generalize hs : Bytes.toB256 [255] &&& (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + Bytes.toB256 [1]) /
++        Bytes.toB256 [1] <<< (Bytes.toB256 [192]).toNat) = s at run
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    have hdef : s = statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) + 1)) := hs.symm
++    rw [← hdef] at hstatus
++    have h := hstatus
++    subst hstatus
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_eq
++    rqb (ri_dup rfl)
++    rqb ri_push
++    brt
++    rqb ri_pop
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_eq
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_push
++    rqb (ri_dup rfl)
++    rqb ri_gt
++    rqb ri_iszero
++    rqb ri_push
++    brz
++    obtain ⟨_, run⟩ := rr_dest run hT
++    rqb ri_sub
++    rqb ri_push
++    brz
++    exact (Reach.false_of_execFree (E := []) (by decide) run hT (by decide)
++      (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
++
++end Blanc.Lift.BrainChain.Board
+-- 
+2.43.0
+

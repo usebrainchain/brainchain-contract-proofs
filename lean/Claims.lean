@@ -7,6 +7,7 @@ import Blanc.Lift.BrainChain.Board.PaySettle
 import Blanc.Lift.BrainChain.Board.FinalizePay
 import Blanc.Lift.BrainChain.Board.FinalizeRuled
 import Blanc.Lift.BrainChain.Board.FinalizeAppealed
+import Blanc.Lift.BrainChain.Board.FinalizeAll
 
 /-!
 # The exact statements, pinned
@@ -517,5 +518,86 @@ example {R N : Exec.Deriv}
     x = .call → AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
       (mapSlot (Sevm.argWord R.sevm 0) 11) :=
   finalize_pays_appealed pc onCode stack memory selector fork apart hstatus hrep hrepS chain external
+
+-- BrainChain: Board.finalize_no_call_status6
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = finalizeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call → False :=
+  finalize_no_call_status6 pc onCode stack memory selector fork apart hstatus chain external
+
+-- BrainChain: Board.finalize_no_call_status7
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = finalizeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call → False :=
+  finalize_no_call_status7 pc onCode stack memory selector fork apart hstatus chain external
+
+-- BrainChain: Board.finalize_pays_on_acceptance
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = finalizeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+    (apart11 : mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0)
+    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∨
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)
+    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call →
+      (((statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
+        statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
+        statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3) ∧
+        (ReleaseCall N.devm ∨
+          TransferAt N.devm tokenWord
+            (addrMask &&& N.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0)))
+            (mask128 &&& R.devm.getStorVal R.sevm.currentTarget
+              (taskSlot (Sevm.argWord R.sevm 0) + 1)))) ∨
+      ((statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∨
+        statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5) ∧
+        PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+          (acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)))
+          (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) ∨
+      (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∧
+        PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+          (ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)))
+          (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) ∨
+      (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
+        AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+          (mapSlot (Sevm.argWord R.sevm 0) 11))) :=
+  finalize_pays_on_acceptance pc onCode stack memory selector fork apart apart11 hstatus hrep hrepS chain external
 
 end Blanc.Lift.BrainChain.Board

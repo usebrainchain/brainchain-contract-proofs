@@ -177,6 +177,30 @@ MUTANTS = [
     ("bond payout entry run with a nonzero first argument", "Board/Bond.lean",
      "    (run : Reach P cert.prog sevm ⟨St b (0 :: a :: base :: id :: ρ :: S) M G, t_2f85_c114, []⟩ T)",
      "    (run : Reach P cert.prog sevm ⟨St b (1 :: a :: base :: id :: ρ :: S) M G, t_2f85_c114, []⟩ T)"),
+    ("combined walk reads the ruling from the accepted flag", "Board/FinalizeAll.lean",
+     "(ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)))",
+     "(acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)))"),
+    ("combined walk refunds the second word's address", "Board/FinalizeAll.lean",
+     "(addrMask &&& N.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0)))",
+     "(addrMask &&& N.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))"),
+    ("combined walk reads the accepted flag from the ruling slot", "Board/FinalizeAll.lean",
+     "          (acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)))",
+     "          (acceptedOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)))"),
+    ("combined walk without the appealed clause", "Board/FinalizeAll.lean",
+     " ∨\n      (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧\n        AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))\n          (mapSlot (Sevm.argWord R.sevm 0) 11))) := by",
+     ") := by"),
+    ("combined walk refunds a graded task", "Board/FinalizeAll.lean",
+     "= 3) ∧\n        (ReleaseCall N.devm",
+     "= 4) ∧\n        (ReleaseCall N.devm"),
+    ("combined walk with the ruled clause on a graded task", "Board/FinalizeAll.lean",
+     "(statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∧\n        PayOutcome",
+     "(statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∧\n        PayOutcome"),
+    ("settled walk run on a graded task", "Board/FinalizeSettled.lean",
+     "(taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6)",
+     "(taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4)"),
+    ("settled walk without its status premise", "Board/FinalizeSettled.lean",
+     "    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget\n        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7)\n",
+     ""),
 ]
 
 
@@ -189,8 +213,8 @@ def main() -> int:
             if not lo <= i <= hi:
                 continue
             source = pathlib.Path(BASE, rel).read_text()
-            if source.count(old) != 1:
-                print(f"S{i:02d} {name}: pattern not found once in {rel}")
+            if source.count(old) not in (1, 2):
+                print(f"S{i:02d} {name}: pattern not found once or twice in {rel}")
                 failed += 1
                 continue
             path = pathlib.Path(tmp, f"S{i:02d}.lean")
