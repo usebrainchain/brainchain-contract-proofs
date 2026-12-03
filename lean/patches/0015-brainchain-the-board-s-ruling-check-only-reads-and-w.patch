@@ -1,0 +1,679 @@
+From 62f61f11b9481efc314c51fbc6e9020ac16ca183 Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Thu, 3 Dec 2026 19:31:56 +0000
+Subject: [PATCH] brainchain: the board's ruling check only reads, and when it
+ returns it leaves memory in a known shape
+
+---
+ Blanc/Lift/BrainChain/Board/Ruling.lean | 659 ++++++++++++++++++++++++
+ 1 file changed, 659 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Board/Ruling.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/Ruling.lean b/Blanc/Lift/BrainChain/Board/Ruling.lean
+new file mode 100644
+index 0000000..96d2b72
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/Ruling.lean
+@@ -0,0 +1,659 @@
++import Blanc.Lift.BrainChain.Board.Bond
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++section Allowed
++
++open Blanc.Lift
++
++/-- A tree whose external instructions are all allowed by `A`, with every entry reference in `E`. -/
++def _root_.Blanc.Lift.SFunc.execsOkIn (A : Xinst → Bool) (E : List Nat) (f : SFunc) : Bool :=
++  f.execsSatisfy A && f.refs.all (· ∈ E)
++
++/-- `E` is closed, and each member's tree allows only the external instructions of `A`. -/
++def ExecsOkSet (A : Xinst → Bool) (fs : List SFunc) (E : List Nat) : Bool :=
++  E.all fun k => match fs[k]? with
++    | some g => g.execsOkIn A E
++    | none => false
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop} {fs : List SFunc} {sevm : Sevm}
++
++theorem ExecsOkSet.lookup {A : Xinst → Bool} {E : List Nat} (hE : ExecsOkSet A fs E = true)
++    {k : Nat} {g : SFunc} (hk : k ∈ E) (hg : fs[k]? = some g) : g.execsOkIn A E = true := by
++  have h := (List.all_eq_true.mp hE) k hk
++  rw [hg] at h
++  exact h
++
++private theorem execsOk_step {A : Xinst → Bool} {E : List Nat} (hE : ExecsOkSet A fs E = true)
++    {a b : Conf} (step : ConfStep P fs sevm a b) (ha : a.f.execsOkIn A E = true)
++    (hK : ∀ s ∈ a.K, s.execsOkIn A E = true) :
++    b.f.execsOkIn A E = true ∧ ∀ s ∈ b.K, s.execsOkIn A E = true := by
++  cases step with
++  | @next d d' n f K _ =>
++      refine ⟨?_, hK⟩
++      cases n <;> simp_all only [SFunc.execsOkIn, SFunc.execsSatisfy, SFunc.refs, Bool.and_eq_true,
++        List.all_eq_true, decide_eq_true_eq, Bool.true_and, decide_true, implies_true]
++  | dest _ => exact ⟨by simpa only [SFunc.execsOkIn, Bool.and_eq_true, List.all_eq_true,
++    decide_eq_true_eq, SFunc.execsSatisfy, SFunc.refs] using ha, hK⟩
++  | zero _ _ =>
++      refine ⟨?_, hK⟩
++      simp only [SFunc.execsOkIn, SFunc.execsSatisfy, SFunc.refs, List.all_append,
++        Bool.and_eq_true] at ha ⊢
++      exact ⟨ha.1.1, ha.2.1⟩
++  | succ _ _ _ _ =>
++      refine ⟨?_, hK⟩
++      simp only [SFunc.execsOkIn, SFunc.execsSatisfy, SFunc.refs, List.all_append,
++        Bool.and_eq_true] at ha ⊢
++      exact ⟨ha.1.2, ha.2.2⟩
++  | toZero _ _ =>
++      refine ⟨?_, hK⟩
++      simp only [SFunc.execsOkIn, SFunc.execsSatisfy, SFunc.refs, List.all_cons,
++        Bool.and_eq_true] at ha ⊢
++      exact ⟨ha.1, ha.2.2⟩
++  | @toSucc d d' f g k K _ _ _ hk _ =>
++      refine ⟨ExecsOkSet.lookup hE ?_ hk, hK⟩
++      simp only [SFunc.execsOkIn, SFunc.refs, List.all_cons, Bool.and_eq_true,
++        decide_eq_true_eq] at ha
++      exact ha.2.1
++  | @jump d d' g k K _ hk _ =>
++      refine ⟨ExecsOkSet.lookup hE ?_ hk, hK⟩
++      simp only [SFunc.execsOkIn, SFunc.refs, List.all_cons, List.all_nil, Bool.and_true,
++        Bool.and_eq_true, decide_eq_true_eq] at ha
++      exact ha.2
++  | @call d d' f g k K _ hk _ =>
++      simp only [SFunc.execsOkIn, SFunc.execsSatisfy, SFunc.refs, List.all_cons,
++        Bool.and_eq_true, decide_eq_true_eq] at ha
++      refine ⟨ExecsOkSet.lookup hE ha.2.1 hk, fun s hs => ?_⟩
++      rcases List.mem_cons.mp hs with rfl | hs
++      · simp only [SFunc.execsOkIn, Bool.and_eq_true]
++        exact ⟨ha.1, ha.2.2⟩
++      · exact hK s hs
++  | ret _ _ => exact ⟨hK _ List.mem_cons_self, fun s hs => hK s (List.mem_cons_of_mem _ hs)⟩
++  | pcAt _ _ => exact ⟨by simpa only [SFunc.execsOkIn, Bool.and_eq_true, List.all_eq_true,
++    decide_eq_true_eq, SFunc.execsSatisfy, SFunc.refs] using ha, hK⟩
++
++/-- **Only the allowed external instructions in a closed region.**  A reach from a tree and
++pending continuations that all allow only the instructions of `A`, within a closed set `E`,
++arrives at an external instruction only if `A` allows it. -/
++theorem Reach.exec_allowed {A : Xinst → Bool} {E : List Nat} (hE : ExecsOkSet A fs E = true)
++    {d : Devm} {f : SFunc} {K : List SFunc} {T : Conf}
++    (h : Reach P fs sevm ⟨d, f, K⟩ T) (hT : AtExec T) (hf : f.execsOkIn A E = true)
++    (hK : ∀ s ∈ K, s.execsOkIn A E = true) : ∃ x f', T.f = .next (.exec x) f' ∧ A x = true := by
++  suffices ∀ {a : Conf}, Reach P fs sevm a T → a.f.execsOkIn A E = true →
++      (∀ s ∈ a.K, s.execsOkIn A E = true) →
++      ∃ x f', T.f = .next (.exec x) f' ∧ A x = true from this h hf hK
++  intro a h ha hK
++  induction h using Relation.ReflTransGen.head_induction_on with
++  | refl =>
++      obtain ⟨x, f', hx⟩ := hT
++      rw [hx] at ha
++      simp only [SFunc.execsOkIn, SFunc.execsSatisfy, Bool.and_eq_true] at ha
++      exact ⟨x, f', hx, ha.1.1⟩
++  | head step _ ih =>
++      obtain ⟨hb, hbK⟩ := execsOk_step hE step ha hK
++      exact ih hb hbK
++
++end Allowed
++
++/-- The entries entry 148 can reach: the decoders, the encoder, the validators and the panics. -/
++def E148 : List Nat := [5, 54, 55, 118, 138, 141, 144, 146, 178, 180, 181, 182, 183, 192]
++
++theorem E148_ok : ExecsOkSet (fun x => decide (x = Xinst.staticcall)) cert.prog E148 = true := by
++  decide +kernel
++
++/-- **Inside the ruling check (entry 148).**  Any external instruction a run of the check
++reaches, returning or not, is a `STATICCALL`: the check only reads from other contracts. -/
++theorem req148_inside {P : Sevm → Devm → Ninst → Devm → Prop} {sevm : Sevm} {d : Devm}
++    {T : Conf} (run : Reach P cert.prog sevm ⟨d, t_307c_c148, []⟩ T) (hT : AtExec T) :
++    ∃ f, T.f = .next (.exec .staticcall) f := by
++  obtain ⟨x, f, hf, hx⟩ := Reach.exec_allowed E148_ok run hT (by decide +kernel)
++    (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])
++  have hx' : x = Xinst.staticcall := of_decide_eq_true hx
++  subst hx'
++  exact ⟨f, hf⟩
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf}
++
++/-- `CHAINID`, inverted. -/
++theorem ri_chainid (hc : sevm.benvStat.rules.op.chainId = true) {d : Devm}
++    (h : Ninst.Run sevm (St b S M G) (.reg .chainid) d) :
++    ∃ G', d = St b (sevm.benvStat.chainId.toB256 :: S) M G' := by
++  rcases of_run_reg h with ⟨pc, run⟩
++  simp only [Rinst.run, Rinst.runCore, hc, ↓reduceIte] at run
++  have hp := (Devm.pushBurn_of_pushItem run)
++  have hs : d.stack = sevm.benvStat.chainId.toB256 :: S := by
++    have := hp.stack
++    simpa only [Stack.Push, Split, St.stack, List.cons_append, List.nil_append] using this
++  have e := St.of_stackRel hp
++  rw [hs] at e
++  exact ⟨_, e⟩
++
++include project in
++theorem addr146_returned {D : Devm} {x ρ : B256}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: S) M G) t_38ba_c146 (.returned D)) :
++    ∃ G', D = St b S M G' := by
++  unfold t_38ba_c146 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[5]? = some t_0880_c5 from rfl] at entry
++  cases entry
++  unfold t_0880_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨G', rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem decode180_returned {D : Devm} {a0 a1 ρ p : B256} (inv : PtrInv M p)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: ρ :: S) M G) t_4196_c180 (.returned D)) :
++    ∃ (M' : Mem) (G' : Nat) (v : B256), PtrInv M' p ∧ D = St b (v :: S) M' G' := by
++  unfold t_4196_c180 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_s
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_41a6_c180 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, _, _, _, inv, run⟩ := rpw_mload_ptr project inv run
++  repeat inv_y
++  obtain ⟨_, D1, c146, run⟩ := rpw_callRet (g := t_38ba_c146) rfl run
++  obtain ⟨_, rfl⟩ := addr146_returned project c146
++  unfold t_35c5_c57 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, inv, rfl⟩
++
++theorem n96' : (Bytes.toB256 [96]).toNat = 96 := by decide
++theorem n128' : (Bytes.toB256 [128]).toNat = 128 := by decide
++theorem n160' : (Bytes.toB256 [160]).toNat = 160 := by decide
++theorem n192' : (Bytes.toB256 [192]).toNat = 192 := by decide
++theorem n224' : (Bytes.toB256 [224]).toNat = 224 := by decide
++theorem n20' : (Bytes.toB256 [0x20]).toNat = 32 := by decide
++theorem n80' : (Bytes.toB256 [0x80]).toNat = 128 := by decide
++theorem n60' : (Bytes.toB256 [0x60]).toNat = 96 := by decide
++theorem na0' : (Bytes.toB256 [0xa0]).toNat = 160 := by decide
++theorem nc0' : (Bytes.toB256 [0xc0]).toNat = 192 := by decide
++theorem n40' : (Bytes.toB256 [0x40]).toNat = 64 := by decide
++
++set_option hygiene false in
++macro "ms2" : tactic => `(tactic| (
++  have key := rpw_mstore_ptr project inv (Or.inl ?_) run
++  on_goal 2 =>
++    try simp only [B256.toNat_add, Nat.lo_eq, B256.toNat_sub, n4, n32, n36, n64, n100, n68,
++        n96, n128, n160, n192, n224]
++    omega
++  obtain ⟨_, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "msl" : tactic => `(tactic| (
++  have key := rpw_mstore_ptr project inv (Or.inr ?_) run
++  on_goal 2 =>
++    try simp only [B256.toNat_add, Nat.lo_eq, n0, n32]
++    omega
++  obtain ⟨_, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "ml2" : tactic => `(tactic| (
++  have key := rpw_mload_ptr project inv run
++  obtain ⟨_, _, _, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "msfp" : tactic => `(tactic| (
++  have key := rpw_mstore_fp project inv ?_ run
++  on_goal 2 => simp only [n64]
++  obtain ⟨_, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "ml40" : tactic => `(tactic| (
++  have key := rpw_mload_ptr project inv run
++  obtain ⟨_, _, _, hml, inv, run⟩ := key
++  rw [hml n64] at run))
++
++theorem PtrInv.hide {M : Mem} {v : B256} (h : PtrInv M v) : ∃ q, PtrInv M q ∧ q = v := ⟨v, h, rfl⟩
++
++set_option hygiene false in
++macro "mm" : tactic => `(tactic| first | inv_y | msfp | ms2 | msl)
++
++set_option hygiene false in
++macro "mml" : tactic => `(tactic| first | inv_y | msfp | ms2 | msl | ml2)
++
++set_option hygiene false in
++macro "inv_c" : tactic => `(tactic| first | inv_y | (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rpw_next run
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_caller (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_address (project step)
++  | obtain ⟨_, rfl⟩ := ri_chainid fork.shanghaiOnwards.rules_chainId (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sload fork.shanghaiOnwards (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_returndatasize (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sstore fork.shanghaiOnwards (project step)))
++
++theorem fp_bump {p n q : B256} (hq : q = bumpFp p n) (hn : n.toNat < 2 ^ 200)
++    (hp : p.toNat < 2 ^ 245) : p.toNat ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 200 + 31 := by
++  subst hq
++  have := bumpFp_bounds (p := p) (n := n) (by omega)
++  omega
++
++include project in
++theorem rpw_keccak_ptr {i sz : B256} {p : B256} {f : SFunc} {o : Outcome} (h : PtrInv M p)
++    (run : SFunc.RunP P cert.prog sevm (St b (i :: sz :: S) M G) (.next (.reg .keccak256) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), PtrInv M' p ∧
++      SFunc.RunP P cert.prog sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  exact ⟨_, _, _, h.extend _ _, run⟩
++
++set_option hygiene false in
++macro "kk" : tactic => `(tactic| (
++  have key := rpw_keccak_ptr project inv run
++  obtain ⟨_, _, _, inv, run⟩ := key))
++
++set_option hygiene false in
++macro "mc" : tactic => `(tactic| first | inv_c | msfp | ms2 | msl | kk)
++
++set_option hygiene false in
++macro "mx" : tactic => `(tactic| first | inv_c | msfp | ms2 | msl | kk | ml40)
++
++set_option hygiene false in
++macro "mlc " pe:term:max n:term:max l:term:max o:term:max : tactic => `(tactic| (
++  have key := rpw_mload_ptr project
++    ((inv.extends' _).write ($pe).toNat (List.take (Bytes.toB256 [$n]).toNat $o) (Or.inl $l)) run
++  obtain ⟨_, _, _, hml, inv, run⟩ := key
++  rw [hml n64] at run))
++
++set_option hygiene false in
++macro "nums" : tactic => `(tactic| (
++  have n4 := n4'
++  have n32 := n32'
++  have n36 := n36'
++  have n64 := n64'
++  have n68 := n68'
++  have n100 := n100'
++  have n0 : (Bytes.toB256 []).toNat = 0 := by decide
++  have n96 := n96'
++  have n128 := n128'
++  have n160 := n160'
++  have n192 := n192'
++  have n224 := n224'))
++
++include project in
++theorem uint144_returned {D : Devm} {x ρ : B256}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: S) M G) t_3aa2_c144 (.returned D)) :
++    ∃ G', D = St b S M G' := by
++  unfold t_3aa2_c144 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[5]? = some t_0880_c5 from rfl] at entry
++  cases entry
++  unfold t_0880_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨G', rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem uint141_returned {D : Devm} {x ρ : B256}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: S) M G) t_3d0f_c141 (.returned D)) :
++    ∃ G', D = St b S M G' := by
++  unfold t_3d0f_c141 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[5]? = some t_0880_c5 from rfl] at entry
++  cases entry
++  unfold t_0880_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨G', rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++set_option maxHeartbeats 1500000 in
++include project in
++theorem decode181_returned {D : Devm} {a0 a1 ρ p : B256} (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
++    (hp : p.toNat < 2 ^ 250)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: ρ :: S) M G) t_41b1_c181 (.returned D)) :
++    ∃ (M' : Mem) (G' : Nat), PtrInv M' (p + Bytes.toB256 [0xc0]) ∧ D = St b (p :: S) M' G' := by
++  nums
++  unfold t_41b1_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_s
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_41c1_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, _, _, hml, inv, run⟩ := rpw_mload_ptr project inv run
++  rw [hml n64] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_41ef_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, _, inv, run⟩ := rpw_mstore_fp project inv (by simp only [n64]) run
++  repeat mml
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4200_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mml
++  obtain ⟨_, D1, c144, run⟩ := rpw_callRet (g := t_3aa2_c144) rfl run
++  obtain ⟨_, rfl⟩ := uint144_returned project c144
++  unfold t_4230_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mml
++  obtain ⟨_, D2, c141, run⟩ := rpw_callRet (g := t_3d0f_c141) rfl run
++  obtain ⟨_, rfl⟩ := uint141_returned project c141
++  unfold t_4243_c181 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mml
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, inv, rfl⟩
++
++include project in
++theorem decode118_returned {D : Devm} {a0 a1 ρ p : B256} (inv : PtrInv M p)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: ρ :: S) M G) t_3eec_c118 (.returned D)) :
++    ∃ (M' : Mem) (G' : Nat) (v : B256), PtrInv M' p ∧ D = St b (v :: S) M' G' := by
++  unfold t_3eec_c118 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_s
++  rcases rpw_branch run with ⟨_, c, dead⟩ | ⟨ok, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3efc_c118 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨_, _, _, _, inv, run⟩ := rpw_mload_ptr project inv run
++  repeat inv_y
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, inv, rfl⟩
++
++include project in
++theorem enum178_returned {D : Devm} {x ρ : B256}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: S) M G) t_4160_c178 (.returned D)) :
++    ∃ G', D = St b S M G' := by
++  unfold t_4160_c178 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_jumpsDead run (by decide +kernel)).elim
++  rw [show cert.prog[5]? = some t_0880_c5 from rfl] at entry
++  cases entry
++  unfold t_0880_c5 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  obtain ⟨G', rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem encode138_returned {D : Devm} {a0 a1 a2 ρ q : B256} (inv : PtrInv M q)
++    (lo : 96 ≤ a0.toNat) (hi : a0.toNat + 64 < 2 ^ 250)
++    (run : SFunc.RunP P cert.prog sevm (St b (a0 :: a1 :: a2 :: ρ :: S) M G) t_424f_c138
++      (.returned D)) :
++    ∃ (M' : Mem) (G' : Nat) (r : B256), PtrInv M' q ∧ D = St b (r :: S) M' G' := by
++  nums
++  unfold t_424f_c138 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mm
++  obtain ⟨_, D1, c178, run⟩ := rpw_callRet (g := t_4160_c178) rfl run
++  obtain ⟨_, rfl⟩ := enum178_returned project c178
++  unfold t_4189_c138 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mm
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, inv, rfl⟩
++
++set_option maxHeartbeats 4000000 in
++include project in
++theorem tail55_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {D : Devm} {c a1 a2 a3 a4 a5 a6 ρ q : B256} (inv : PtrInv M q) (lo : 96 ≤ q.toNat)
++    (hq : q.toNat < 2 ^ 240)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (c :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: ρ :: S) M G) t_329f_c55 (.returned D)) :
++    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q' : B256), D = St d2 (r :: S) M' G' ∧
++      PtrInv M' q' ∧ 96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 := by
++  nums
++  have nc0 := nc0'
++  unfold t_329f_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_32bd_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  ml40
++  repeat mc
++  have hq4 : (Bytes.toB256 [4] + q).toNat = q.toNat + 4 := by
++    rw [toNat_add_of_lt (by rw [n4]; omega), n4]; omega
++  obtain ⟨_, D1, c138, run⟩ := rpw_callRet (g := t_424f_c138) rfl run
++  obtain ⟨M2, _, r, inv, rfl⟩ := encode138_returned project inv (by omega) (by omega) c138
++  unfold t_330d_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  ml40
++  repeat mc
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d3, call, run⟩ := rpw_next run
++  obtain ⟨flag3, out3, post3, bound3, answered3⟩ := ri_staticcall_bounded fork (project call)
++  have hout3 := hrepS call
++  rw [post3.returnData] at hout3
++  rw [post3.eq_St] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨accepted3, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3328_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  have hbound3 : out3.length.toB256.toNat = out3.length := B256.toNat_toB256_of_lt bound3
++  mlc q 0x20 lo out3
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  rw [post3.returnData] at run
++  repeat inv_y
++  msfp
++  obtain ⟨q', inv, hq'⟩ := PtrInv.hide inv
++  rw [← hq'] at run
++  obtain ⟨b3lo, b3hi⟩ := fp_bump (p := q) (n := out3.length.toB256) hq'
++    (by rw [hbound3]; exact hout3) (by omega)
++  repeat inv_y
++  obtain ⟨_, D2, c118, run⟩ := rpw_callRet (g := t_3eec_c118) rfl run
++  obtain ⟨M3, _, v, inv, rfl⟩ := decode118_returned project inv c118
++  unfold t_334c_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_336a_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, _, _, rfl, inv, by omega, by omega⟩
++
++set_option maxHeartbeats 4000000 in
++include project in
++theorem tail54_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {D : Devm} {c a1 a2 a3 a4 a5 a6 ρ q : B256} (inv : PtrInv M q) (lo : 96 ≤ q.toNat)
++    (hq : q.toNat < 2 ^ 240)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (c :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: ρ :: S) M G) t_327f_c54 (.returned D)) :
++    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q' : B256), D = St d2 (r :: S) M' G' ∧
++      PtrInv M' q' ∧ 96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 := by
++  nums
++  unfold t_327f_c54 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · unfold t_3285_c54 at run
++    repeat mc
++    ml2
++    repeat mc
++    exact tail55_returned project fork hrepS inv lo hq run
++  · rw [show cert.prog[55]? = some t_329f_c55 from rfl] at hk
++    cases hk
++    exact tail55_returned project fork hrepS inv lo hq run
++
++set_option maxHeartbeats 8000000 in
++include project in
++/-- **The ruling check (entry 148), when it returns.**  The check the board makes before it applies a
++ruling: three `STATICCALL`s to the DecisionLog (who may rule, then the decision's record, then the
++confirmation read), each reply decoded into memory. A run of it that returns leaves the memory an image
++whose free pointer is `q`, at most `2 ^ 203` above where it started, with a result word on the stack;
++the only state it writes is the board's storage (the decision is marked used). Premise, as for the
++settlement walks: every reply to a `STATICCALL` is shorter than `2 ^ 200` bytes, and the free pointer
++starts below `2 ^ 239`. The decoded words themselves are not tracked here. -/
++theorem req148_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    {D : Devm} {x0 x1 x2 x3 ρ p : B256} (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
++    (hp : p.toNat < 2 ^ 239)
++    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_307c_c148
++      (.returned D)) :
++    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q : B256), D = St d2 (r :: S) M' G' ∧
++      PtrInv M' q ∧ 96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 203 := by
++  nums
++  unfold t_307c_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mm
++  ml40
++  repeat mm
++  ml40
++  repeat mm
++  ml40
++  repeat mm
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d2, call, run⟩ := rpw_next run
++  obtain ⟨flag, out, post, bound, answered⟩ := ri_staticcall_bounded fork (project call)
++  have hout := hrepS call
++  rw [post.returnData] at hout
++  rw [post.eq_St] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨accepted, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3109_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  have nc0 := nc0'
++  have hP0 : (p + Bytes.toB256 [0xc0]).toNat = p.toNat + 192 := by
++    rw [toNat_add_of_lt (by rw [nc0]; omega), nc0]
++  have lo0 : 96 ≤ (p + Bytes.toB256 [0xc0]).toNat := by omega
++  have hbound : out.length.toB256.toNat = out.length := B256.toNat_toB256_of_lt bound
++  mlc (p + Bytes.toB256 [0xc0]) 0x20 lo0 out
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  rw [post.returnData] at run
++  repeat inv_y
++  msfp
++  obtain ⟨q1, inv, hq1⟩ := PtrInv.hide inv
++  rw [← hq1] at run
++  obtain ⟨b1lo, b1hi⟩ := fp_bump (p := p + Bytes.toB256 [0xc0]) (n := out.length.toB256) hq1
++    (by rw [hbound]; exact hout) (by omega)
++  repeat inv_y
++  obtain ⟨_, D1, c180, run⟩ := rpw_callRet (g := t_4196_c180) rfl run
++  obtain ⟨M2, _, v, inv, rfl⟩ := decode180_returned project inv c180
++  unfold t_312d_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_c
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_315e_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_318d_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mm
++  ml40
++  repeat mm
++  ml40
++  repeat mm
++  have lo1 : 96 ≤ q1.toNat := by omega
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d3, call, run⟩ := rpw_next run
++  obtain ⟨flag2, out2, post2, bound2, answered2⟩ := ri_staticcall_bounded fork (project call)
++  have hout2 := hrepS call
++  rw [post2.returnData] at hout2
++  rw [post2.eq_St] at run
++  repeat inv_y
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨accepted2, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_31f0_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat inv_y
++  have hbound2 : out2.length.toB256.toNat = out2.length := B256.toNat_toB256_of_lt bound2
++  mlc q1 0xc0 lo1 out2
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++  rw [post2.returnData] at run
++  repeat inv_y
++  msfp
++  obtain ⟨q2, inv, hq2⟩ := PtrInv.hide inv
++  rw [← hq2] at run
++  obtain ⟨b2lo, b2hi⟩ := fp_bump (p := q1) (n := out2.length.toB256) hq2
++    (by rw [hbound2]; exact hout2) (by omega)
++  repeat inv_y
++  have lo2 : 96 ≤ q2.toNat := by omega
++  have hp2 : q2.toNat < 2 ^ 250 := by omega
++  obtain ⟨_, D2, c181, run⟩ := rpw_callRet (g := t_41b1_c181) rfl run
++  obtain ⟨M3, _, inv, rfl⟩ := decode181_returned project inv lo2 hp2 c181
++  obtain ⟨q3, inv, hq3⟩ := PtrInv.hide inv
++  have hP3 : q3.toNat = q2.toNat + 192 := by
++    rw [hq3, toNat_add_of_lt (by rw [nc0]; omega), nc0]
++  unfold t_3214_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  ml40
++  repeat mc
++  ml40
++  repeat mc
++  ml2
++  repeat mc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead dead (by decide +kernel)).elim
++  unfold t_325b_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  ml2
++  repeat mc
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead dead (by decide +kernel)).elim
++  unfold t_326e_c148 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  repeat mc
++  obtain ⟨q4, inv, hq4⟩ := PtrInv.hide inv
++  have hP4 : q4.toNat = q3.toNat + 128 := by
++    rw [hq4, toNat_add_of_lt (by rw [n128']; omega), n128']
++  have lo4 : 96 ≤ q4.toNat := by omega
++  have hp4 : q4.toNat < 2 ^ 240 := by omega
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, hk, run⟩
++  · unfold t_3276_c148 at run
++    repeat mc
++    ml2
++    repeat mc
++    obtain ⟨_, M', G', r, q', rfl, inv', lo', hi'⟩ := tail54_returned project fork hrepS inv lo4 hp4 run
++    exact ⟨_, M', G', r, q', rfl, inv', lo', by omega⟩
++  · rw [show cert.prog[54]? = some t_327f_c54 from rfl] at hk
++    cases hk
++    obtain ⟨_, M', G', r, q', rfl, inv', lo', hi'⟩ := tail54_returned project fork hrepS inv lo4 hp4 run
++    exact ⟨_, M', G', r, q', rfl, inv', lo', by omega⟩
++
++end Walk
++
++end Blanc.Lift.BrainChain.Board
+-- 
+2.43.0
+

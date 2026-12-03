@@ -8,6 +8,11 @@ import Blanc.Lift.BrainChain.Board.FinalizePay
 import Blanc.Lift.BrainChain.Board.FinalizeRuled
 import Blanc.Lift.BrainChain.Board.FinalizeAppealed
 import Blanc.Lift.BrainChain.Board.FinalizeAll
+import Blanc.Lift.BrainChain.Board.Ruling
+import Blanc.Lift.BrainChain.Board.RuleWalk
+import Blanc.Lift.BrainChain.Board.RulePays
+import Blanc.Lift.BrainChain.Board.AppealWalk
+import Blanc.Lift.BrainChain.Board.AppealPays
 
 /-!
 # Axioms behind every headline theorem
@@ -57,3 +62,9 @@ import Blanc.Lift.BrainChain.Board.FinalizeAll
 #print axioms Blanc.Lift.BrainChain.Board.finalize_no_call_status6
 #print axioms Blanc.Lift.BrainChain.Board.finalize_no_call_status7
 #print axioms Blanc.Lift.BrainChain.Board.finalize_pays_on_acceptance
+#print axioms Blanc.Lift.BrainChain.Board.req148_returned
+#print axioms Blanc.Lift.BrainChain.Board.req148_inside
+#print axioms Blanc.Lift.BrainChain.Board.bond114_gen_call
+#print axioms Blanc.Lift.BrainChain.Board.bond114_gen_returned
+#print axioms Blanc.Lift.BrainChain.Board.rule_pays_on_ruling
+#print axioms Blanc.Lift.BrainChain.Board.ruleAppeal_pays_on_ruling

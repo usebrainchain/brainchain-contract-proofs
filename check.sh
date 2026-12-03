@@ -12,7 +12,7 @@ set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=b6d5c2b4da49241f9d82a4325f3e35b0f4a74d4d
+PROOF_HEAD=7394caf5f491856e3b601e95f1f489f2443b48f2
 CHAIN_ID=0x430e7
 RPC_URL=${RPC_URL:-https://rpc.usebrainchain.com}
 ELAN_INIT=https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
@@ -57,6 +57,9 @@ MODULES=(
   Blanc.Lift.BrainChain.Board.FinalizePay Blanc.Lift.BrainChain.Board.FinalizeRuled
   Blanc.Lift.BrainChain.Board.Bond Blanc.Lift.BrainChain.Board.FinalizeAppealed
   Blanc.Lift.BrainChain.Board.FinalizeSettled Blanc.Lift.BrainChain.Board.FinalizeAll
+  Blanc.Lift.BrainChain.Board.Ruling Blanc.Lift.BrainChain.Board.RuleWalk
+  Blanc.Lift.BrainChain.Board.RulePays Blanc.Lift.BrainChain.Board.AppealWalk
+  Blanc.Lift.BrainChain.Board.AppealPays
 )
 
 START=$SECONDS

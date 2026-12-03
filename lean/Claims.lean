@@ -8,6 +8,11 @@ import Blanc.Lift.BrainChain.Board.FinalizePay
 import Blanc.Lift.BrainChain.Board.FinalizeRuled
 import Blanc.Lift.BrainChain.Board.FinalizeAppealed
 import Blanc.Lift.BrainChain.Board.FinalizeAll
+import Blanc.Lift.BrainChain.Board.Ruling
+import Blanc.Lift.BrainChain.Board.RuleWalk
+import Blanc.Lift.BrainChain.Board.RulePays
+import Blanc.Lift.BrainChain.Board.AppealWalk
+import Blanc.Lift.BrainChain.Board.AppealPays
 
 /-!
 # The exact statements, pinned
@@ -599,5 +604,103 @@ example {R N : Exec.Deriv}
         AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
           (mapSlot (Sevm.argWord R.sevm 0) 11))) :=
   finalize_pays_on_acceptance pc onCode stack memory selector fork apart apart11 hstatus hrep hrepS chain external
+
+-- BrainChain: Board.req148_returned
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256}
+    (fork : CoveredFork sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    {D : Devm} {x0 x1 x2 x3 ρ p : B256} (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
+    (hp : p.toNat < 2 ^ 239)
+    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_307c_c148
+      (.returned D)) :
+    ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q : B256), D = St d2 (r :: S) M' G' ∧
+      PtrInv M' q ∧ 96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 203 :=
+  req148_returned project fork hrepS inv lo hp run
+
+-- BrainChain: Board.req148_inside
+example {P : Sevm → Devm → Ninst → Devm → Prop} {sevm : Sevm} {d : Devm}
+    {T : Conf} (run : Reach P cert.prog sevm ⟨d, t_307c_c148, []⟩ T) (hT : AtExec T) :
+    ∃ f, T.f = .next (.exec .staticcall) f :=
+  req148_inside run hT
+
+-- BrainChain: Board.BondOutcome
+example (sevm : Sevm) (b d : Devm) (base a : B256) :
+    BondOutcome sevm b d base a ↔
+      ∃ s : B256, (s = a + Bytes.toB256 [1] ∨ s = base + Bytes.toB256 [7] ∨ s = base ∨
+          s = base + Bytes.toB256 [6]) ∧
+        TransferAt d tokenWord (addrMask &&& b.getStorVal sevm.currentTarget s)
+          (mask128 &&& b.getStorVal sevm.currentTarget (a + Bytes.toB256 [2])) := Iff.rfl
+
+-- BrainChain: Board.bond114_gen_call
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf}
+    (fork : CoveredFork sevm.benvStat.fork) {x a base id ρ q : B256}
+    (inv : PtrInv M q) (lo : 96 ≤ q.toNat) (hi : q.toNat + 0x200 < 2 ^ 256)
+    (run : Reach P cert.prog sevm ⟨St b (x :: a :: base :: id :: ρ :: S) M G, t_2f85_c114, []⟩ T)
+    (hT : AtExec T) :
+    (∃ f, T.f = .next (.exec .call) f) →
+      (∀ k, T.d.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k) ∧
+      BondOutcome sevm b T.d base a :=
+  bond114_gen_call project fork inv lo hi run hT
+
+-- BrainChain: Board.bond114_gen_returned
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256}
+    (fork : CoveredFork sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    {x a base id ρ q : B256} {D : Devm}
+    (inv : PtrInv M q) (lo : 96 ≤ q.toNat) (hi : q.toNat + 2 ^ 201 + 0x200 < 2 ^ 256)
+    (run : SFunc.RunP P cert.prog sevm (St b (x :: a :: base :: id :: ρ :: S) M G) t_2f85_c114
+      (.returned D)) :
+    ∃ (d3 : Devm) (M' : Mem) (G' : Nat) (q' : B256), D = St d3 S M' G' ∧ PtrInv M' q' ∧
+      96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 :=
+  bond114_gen_returned project fork hrep inv lo hi run
+
+-- BrainChain: Board.ruleSelector
+example : ruleSelector = 0x311a6c56 := rfl
+
+-- BrainChain: Board.rule_pays_on_ruling
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = ruleSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call → ∃ (d3 d4 : Devm) (pay : B256),
+      (pay = acceptedOf (d3.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∨ pay = 0 ∨ pay = 1) ∧
+      PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) :=
+  rule_pays_on_ruling pc onCode stack memory selector fork hrep hrepS chain external
+
+-- BrainChain: Board.ruleAppealSelector
+example : ruleAppealSelector = 0x2347d4d5 := rfl
+
+-- BrainChain: Board.ruleAppeal_pays_on_ruling
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = ruleAppealSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call →
+      (∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
+        (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+      ∃ (d3 d4 : Devm) (pay : B256),
+        (pay = ruledOf (d3.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+          pay = 0 ∨ pay = 1) ∧
+        PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+          (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) :=
+  ruleAppeal_pays_on_ruling pc onCode stack memory selector fork hrep hrepS chain external
 
 end Blanc.Lift.BrainChain.Board
