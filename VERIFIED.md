@@ -162,6 +162,14 @@ S20 the external instruction is a STATICCALL: rejected (Tactic `rfl` failed: The
 
 `bash controls/appealed-status-mutant.sh`: the board mutant (sha256 `f27823602fc197e67353d25f3a29d1045f5a2d12fa97c38833cf29f353a83334`, byte `0xb10` changed from `0x03` to `0x01`, so the last status check of `finalize` refuses an appealed task) yields a certificate that checks, the settlement lemmas and the walks of statuses 1 to 5 and 8 still hold on it, and the appealed walk fails (`FinalizeAppealed.lean:283`, the elaborator's step budget), which takes the combining theorem with it. `python3 controls/statement-mutants.py`: 68 of 68 statement mutants rejected (eight new, S61 to S68: the ruling slot and the accepted flag swapped in the combined statement, the refund's address slot, the appealed clause dropped, status clauses moved, and the settled-task walk on another status or without its status premise); the harness now accepts a pattern that occurs in a lemma and in its wrapper and mutates both. S61 to S63 fall to the elaborator's recursion or step budget, not to a type error.
 
+`bash controls/ruling-check-mutant.sh`: the board mutant (sha256 `ac49534adb2e19748ea498dbf5b2c465239901885f60a8268c9291adec46986d`, byte `0x3082` changed from `0xc0` to `0xc1`, so the ruling check allocates 0xc1 bytes for the decision record) yields a checked certificate, the settlement lemmas and the bond payout still go through on it, and the proof of the ruling check fails at `Ruling.lean:536`.
+
+`bash controls/rule-flag-mutant.sh`: the board mutant (sha256 `d509314e2adf5cfebe04b1b898a0d77b3fc9cc9f9fb4d2cd8881768167e77222`, byte `0x138b` changed from `0x84` to `0x83`, so `rule` settles with another stack word than the ruling's flag) yields a checked certificate, the ruling check still holds on it, and the proof of the ruling's settlement fails at `RuleWalk.lean:283`.
+
+`bash controls/ruleappeal-flag-mutant.sh`: the board mutant (sha256 `0a986eb1705f58a891fc56565debe362754c7c766a7cc77f4f041193dd681c5f`, byte `0xf5b` changed from `0x83` to `0x82`, so `ruleAppeal` settles another task than the one it ruled on) yields a checked certificate, the ruling's settlement still holds on it, and the proof of the appealed ruling's settlement fails at `AppealWalk.lean:137` and `:142`.
+
+Statement mutants S69 to S83 (`python3 -I controls/statement-mutants.py 69 83`): 15 of 15 rejected. S76 and S80 (a moved selector) fall because the walk no longer finds the entry it expects; S79, S82 and S83 fall to the heartbeat limit, not to a type error, as S37 and S40 did.
+
 `forge test` in `tests/` (Foundry 1.8.1, solc 0.8.24): 4 of 4 pass. The deployed gate bytes refuse an unpause by a stranger and by the watcher and accept it from the Safe; the mutant accepts it from a stranger.
 
 ## The source and the seats
@@ -196,5 +204,7 @@ Every theorem was checked as a delivery in a fresh container without network. Al
 | executor | | `execute_marks_before_call` | accepted |
 
 Board payments kit (`kits/board-payments`, kit `999dce04…83f6`, the eight-patch model, head `15728d9`, tree `5b43ca96`): admission 607.7 s on compute-1 (Mathlib cache 86.7 s, build 306.4 s, kernel replay 201.5 s); `finalize_refunds_poster` accepted in 16.3 s with `propext`, `Classical.choice`, `Quot.sound`. The reference check inside admission is that verdict; there are no further deliveries yet.
+
+Board ruling kit (`kits/board-ruling`, kit `23c7d6ea…f47d`, the seventeen-patch model, head `7394caf5`, tree `d90568e1`): admission 723 s on compute-1 (Mathlib cache 90.7 s, build 397.0 s, challenge 2.4 s, kernel replay 225.6 s); `rule_pays_on_ruling` accepted in 16.5 s and `ruleAppeal_pays_on_ruling` in 16.4 s, both with the axioms `propext`, `Classical.choice` and `Quot.sound` (`kits/board-ruling/verdicts.json`). A first admission of this kit left the challenge importing only `AppealPays`, which does not import `RulePays`, so the reference was rejected at `compile proof` with an unknown identifier; the challenge now imports both. A delivery that offers the `ruleAppeal` proof for the `rule` statement was rejected by the delivery lint (it must state exactly `type_of% @BrainChainKit.BoardRuling.rule_pays_on_ruling`). The kit's patch URLs point at commit `681e4ab`.
 
 A control delivery that offers `setWatcher_requires_safe` as a proof of `veto_requires_safe_or_watcher` was rejected at the `compile proof` stage with a type mismatch. The full verdicts are in `kits/*/verdicts.json`. These were local runs of the checker, so the verdicts carry no signature.
