@@ -1,6 +1,6 @@
 # BrainChain contract proofs
 
-Lean proofs, checked by the Lean kernel against the bytes deployed on BrainChain mainnet, of who controls BrainChain's task board and its decision executor. Through the GuardianGate, the owners' Safe can pause and unpause the board, the watcher can only pause, and only the Safe can replace the watcher. On the board itself, only its guardian or its owner can change the paused flag, and only the owner can replace either of them. At the decision executor, only the guardian can veto a queued change, only the admin can clear a veto or replace the guardian, a change runs only while it is neither executed nor vetoed and only between its time lock's end and 14 days after, and it is marked executed before it makes its call.
+Lean proofs, checked by the Lean kernel against the bytes deployed on BrainChain mainnet, of who controls BrainChain's task board and its decision executor. Through the GuardianGate, the owners' Safe can pause and unpause the board, the watcher can only pause, and only the Safe can replace the watcher. On the board itself, only its guardian or its owner can change the paused flag, and only the owner can replace either of them. At the decision executor, only the guardian can veto a queued change, only the admin can clear a veto or replace the guardian, a change runs only while it is neither executed nor vetoed and only between its time lock's end and 14 days after, and it is marked executed before it makes its call. On BrainChain testnet, the DecisionLog of contract set 3.7.0 accepts a decision from the brain key only while that key's attestation is fresh, whenever attestation is open, and only its owner can set how long an attestation stays fresh, between 6 hours and 7 days.
 
 The proofs are built on [Blanc](https://github.com/skbaek/blanc) by skbaek, which lifts deployed EVM bytecode into Lean and proves theorems about it, and on Blanc's EVM semantics, [Jaune](https://github.com/skbaek/jaune). Blanc is MIT licensed; its license is in `LICENSE-BLANC`. This repository holds our patches on top of Blanc commit `bdb2984`, a script that rebuilds and checks them from scratch, the statements as contract property kits for BrainChain's public checker, [lean-check](https://github.com/usebrainchain/lean-check), and the controls run alongside them.
 
@@ -25,6 +25,18 @@ The decision executor owns the board. It runs a change (a call to itself, the bo
 Blanc's lifter turns each runtime into a certificate (23 entries for the gate, 248 for the board, 153 for the executor), which the kernel checks against the bytes (`cert_check`, `jumps_ok`). Every theorem is stated over Jaune's execution of the bytes themselves. The Solidity source plays no part in the proofs; `scripts/rebuild.sh` shows that [usebrainchain/brainchain](https://github.com/usebrainchain/brainchain) at tag `v3.6.0`, built with solc 0.8.24, gives the same bytes once the immutables are filled in, up to the metadata hash.
 
 Who holds each seat is a matter of storage, which the theorems leave open. `scripts/seats.sh` reads it. At block 6301 the board's guardian is the gate, the board's owner is the decision executor, the executor's guardian is the gate, the watcher is `0xc29d469ad0b802b8cf65e1c38fccf1428bcbab13`, and the executor's admin is the admin timelock `0xB23F49390061B1E7Faf0F99B146E491Ee1574B1e`, on which the Safe proposes with a 48-hour minimum delay. The executor's own time lock is 48 hours.
+
+### The DecisionLog of contract set 3.7.0 on testnet
+
+| Contract | Chain | Address | Runtime | SHA-256 |
+|---|---|---|---|---|
+| DecisionLog | BrainChain testnet (274630, RPC `https://rpc.testnet.usebrainchain.com`) | `0x38143da17afAE4C994427744315348c904913B86` | 6,161 bytes | `9be40336fa099c9a7be8a6759878540e8f3661777a1783d00c2723ce9df8f76f` |
+
+The DecisionLog records the brain's decisions. It keeps its owner in slot 0, the brain key in slot 2 and the attestation verifier in slot 6; slot 12 packs `attestedAt`, when the key was last vouched for (low 8 bytes), and `maxAttestationAge` (the next 8 bytes). While the verifier is set, `record` refuses every decision once the block time passes `attestedAt + maxAttestationAge`, with `AttestationTooOld()`; with the verifier at zero the key was named by the owner and the check does not apply. `setMaxAttestationAge` is the owner's, within 6 hours and 7 days.
+
+The contract has no immutables, so the deployed runtime is exactly what solc produces. A solc 0.8.24 build (optimizer 200 runs, EVM cancun) of its source gives the same 6,161 bytes up to the CBOR metadata hash (`scripts/rebuild-log.sh <checkout>`; the build that deployed it matches byte for byte). The lifter turns it into a certificate of 122 entries and a write-site certificate (`LogWs`).
+
+Readings, not theorems (`scripts/log-seats.sh`): at block 8006 the owner is the admin timelock `0x2b70BCf8Fe79E75f10a7DbF8D9ab6D63216f2273`, the attestation verifier is zero (attestation closed, so the freshness check is not in force yet), and slot 12 holds `maxAttestationAge` 90,000 seconds (25 hours), the constructor's default, unchanged since the deployment block 7981.
 
 ## Premises
 
@@ -58,6 +70,8 @@ Nothing is assumed about the caller, the call value, the contract's storage or t
 | executor | `Executor.clearVeto_requires_admin` | `clearVeto(address,bytes4)` | a static call to the DecisionLog asking `owner()`, over the starting state, succeeds with at least 32 bytes whose first word is the caller's address |
 | executor | `Executor.setGuardian_requires_admin` | `setGuardian(address)` | the same `owner()` answer |
 | executor | `Executor.execute_requires_open_change` | `execute(id)` | in the starting storage, change `id`'s `executed` and `vetoed` flags are 0, and the block time is at least its `eta` and at most `eta + 1,209,600` seconds (14 days) |
+| log | `Log.record_requires_fresh_attestation` | `record(uint8,bytes32,bytes32,bytes32,uint16,bytes32,string)` | in the starting storage, the attestation verifier is zero, or the block time is at most `attestedAt + maxAttestationAge`, whoever the caller is |
+| log | `Log.setMaxAttestationAge_requires_owner_in_bounds` | `setMaxAttestationAge(uint64)` | the caller is the owner, and the age argument is at least 21,600 and at most 604,800 seconds |
 
 | Contract | Lean name | For every external instruction a frame running `execute(id)` executes, whether or not the frame later succeeds |
 |---|---|---|
@@ -67,7 +81,8 @@ Nothing is assumed about the caller, the call value, the contract's storage or t
 |---|---|---|
 | gate | `Gate.storage_writes` | it writes slot 0, the frame's selector is `setWatcher(address)` and its caller is the Safe |
 | board | `Board.pausedWord_writes` | if it writes slot 5, the frame's selector is `setPaused(bool)`, `setGuardian(address)` or `post(uint128,uint64,bytes32,string)`, or the slot is one the call computed with Keccak-256 from its own calldata and it came out as 5 |
-| all three | `cert_check`, `jumps_ok` in each namespace | the certificate, its jump destinations included, checks against the deployed bytes |
+| log | `Log.freshWord_writes` | if it writes slot 12, the frame's selector is `setMaxAttestationAge(uint64)`, `setBrain(address)`, `attestBrain(bytes)` or `record(…)`, or the slot is one the call computed with Keccak-256 from its own calldata and it came out as 12 |
+| all four | `cert_check`, `jumps_ok` in each namespace | the certificate, its jump destinations included, checks against the deployed bytes |
 
 The `paused` argument, and the change `id`, is the calldata word at offset 4, as the ABI decoder reads it; for `paused` the decoder also requires it to be 0 or 1. The `owner()` conclusions have the form of the stock token proofs' role conclusions: they fix what the DecisionLog answers over the frame's starting state and say nothing about its code.
 
@@ -81,6 +96,7 @@ Read together: through the gate, a pause needs the Safe or the watcher and an un
 - **The DecisionLog and the timelock.** The admin conclusions fix what the DecisionLog's `owner()` answers, whatever its code. That its owner is the admin timelock, and that the Safe proposes there with a 48-hour delay, are readings by `scripts/seats.sh`.
 - **Payments on the board.** Which accounts a settled task pays is not proved; [Payments](#payments) says what a proof needs.
 - **What the call does after its check.** No theorem says what a successful call writes, apart from the two storage-write theorems, or that the gate passes the same `paused` value on to the board.
+- **That the stored age stays within bounds across history.** `setMaxAttestationAge` checks its argument (`Log.setMaxAttestationAge_requires_owner_in_bounds`), and slot 12 is written only by that function, `setBrain`, `attestBrain` and `record` (`Log.freshWord_writes`). Three steps are not Lean theorems: that `setBrain` and `attestBrain`, which rewrite slot 12 to renew `attestedAt`, keep the age bytes as they were; that `record`'s writes, at slots derived from the decision counter, never land on slot 12; and that the word `setMaxAttestationAge` writes holds the argument it checked. The constructor's default of 25 hours is a reading. `record`'s revert reason, `AttestationTooOld()`, is shown by the Foundry run, not by a theorem: an earlier check (the caller is the brain, the kind, the confidence) reverts first when it fails.
 - **Liveness.** No theorem says an authorised call succeeds. `tests/` runs the deployed gate bytes in Foundry: the Safe can unpause; a stranger and the watcher cannot.
 - **Other frames.** Each theorem is about one frame. A write to the board's storage from a frame that runs other code, which only a `DELEGATECALL` or `CALLCODE` from the board itself could create, is not covered; the board's certificate contains neither instruction.
 - **The chain.** BrainChain is an Arbitrum Orbit chain. Reading the theorems as statements about it assumes it executes these opcodes as the modelled Ethereum forks do.
@@ -104,10 +120,11 @@ Proved so far, as supporting lemmas for the payment theorems (names in `CLAIMS.m
 - **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 25 theorems in `lean/Axioms.lean`, fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
 - **Kernel replay.** Every module the patches add is replayed declaration by declaration with `leanchecker`.
 - **Exact statements.** `lean/Claims.lean` restates every theorem and every definition its statement unfolds to, and `check.sh` elaborates it against the fresh build, so a weakened statement fails.
-- **The bytes are the chain's.** `check.sh` prints the certified bytes from Lean, hashes them and compares them with `eth_getCode` on chain 274663.
+- **The bytes are the chain's.** `check.sh` prints the certified bytes from Lean, hashes them and compares them with `eth_getCode` on chain 274663, and on chain 274630 for the testnet DecisionLog.
 - **Statement mutants.** Twenty copies of the proof modules, each with one change to what a theorem states and the original proofs, were elaborated: the Safe's or the DecisionLog's address moved by one, a seat read from the wrong slot, a selector swapped, a seat dropped from a conclusion or swapped for another, the change record read from the wrong mapping or the wrong byte, the grace period shortened by a second, the executed mark moved to another byte, the external instruction named a `STATICCALL`. Every copy was rejected (`controls/statement-mutants.py`).
 - **A bytecode mutant of the executor.** A copy of the executor's bytes with one byte changed, so that `execute` writes the record with `executed` left at 0, still yields a checked certificate and `execute_requires_open_change` still holds on it; the proof of `execute_marks_before_call` fails on it (`controls/execute-mark-mutant.sh`).
 - **A bytecode mutant of the gate.** A copy of the gate's bytes with one opcode changed, so that `setPaused` lets any caller through, still yields a checked certificate, and the proof of `setPaused_requires_safe_or_watcher` fails on it (`controls/gate-unpause-mutant.sh`). A Foundry run shows the statement is false for those bytes: a stranger can unpause (`tests/`).
+- **Two bytecode mutants of the DecisionLog.** A copy of its bytes with the zero test of the attestation verifier turned into `NOT` (byte `0xb57`), so that `record` skips the freshness check, and a copy with the minimum age lowered from 21,600 to 96 seconds (byte `0x1113`). Each still yields a checked certificate and leaves the other theorem standing; the proof it targets fails on it (`controls/log-fresh-mutant.sh`, `controls/log-age-bound-mutant.sh`). The Foundry run in `tests/` shows, against the testnet code, that the brain cannot record once the attestation is stale (`AttestationTooOld()`), can at the limit, and can when no verifier is set; that the owner can set 6 hours and 7 days and nothing outside them; and that each mutant lets through what the deployed bytes refuse.
 - **BrainChain's checker.** Each theorem was also submitted to lean-check as a contract property task against a kit that pins the chain, the address and the code hash; the verdicts are in `kits/`.
 
 ## Running the check
@@ -116,7 +133,7 @@ Proved so far, as supporting lemmas for the payment theorems (names in `CLAIMS.m
 
 `VERIFIED.md` records a run: about 9 minutes on 8 cores with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
 
-`controls/` holds the statement mutants and the bytecode mutant; run them from `work/blanc` after a check. `tests/` holds the Foundry run of the deployed gate bytes and the mutant (`forge test` in `tests/`). `scripts/rebuild.sh` rebuilds the contracts from source and compares them with `onchain/`; `scripts/seats.sh` reads the seats.
+`controls/` holds the statement mutants and the bytecode mutants; run them from `work/blanc` after a check. `tests/` holds the Foundry runs of the deployed gate and DecisionLog bytes and their mutants (`forge test` in `tests/`; add `--fork-url https://rpc.testnet.usebrainchain.com` to run the DecisionLog against the code the testnet returns). `TESTNET_RPC_URL` sets the testnet node `check.sh` reads. `scripts/rebuild-log.sh` and `scripts/log-seats.sh` do the same for the DecisionLog. `scripts/rebuild.sh` rebuilds the contracts from source and compares them with `onchain/`; `scripts/seats.sh` reads the seats.
 
 ## Checking with lean-check
 

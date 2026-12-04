@@ -1,0 +1,715 @@
+From fdb2185792c8e638f6136006130c45713156e76c Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Fri, 4 Dec 2026 16:10:00 +0000
+Subject: [PATCH 21/21] brainchain: the brain key records only while its
+ attestation is fresh, and only the owner sets the age within bounds
+
+---
+ Blanc/Lift/BrainChain/Log/Guards.lean | 563 ++++++++++++++++++++++++++
+ Blanc/Lift/BrainChain/Log/Writes.lean | 124 ++++++
+ 2 files changed, 687 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/Log/Guards.lean
+ create mode 100644 Blanc/Lift/BrainChain/Log/Writes.lean
+
+diff --git a/Blanc/Lift/BrainChain/Log/Guards.lean b/Blanc/Lift/BrainChain/Log/Guards.lean
+new file mode 100644
+index 0000000..2eebdac
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Log/Guards.lean
+@@ -0,0 +1,563 @@
++import Blanc.Lift.BrainChain.Log.Jumps
++import Blanc.Lift.BrainChain.Walk
++import Blanc.Lift.PackedWord
++import Blanc.ForwardStorageAccess
++
++/-!
++# DecisionLog: the brain key records only while its attestation is fresh
++
++The DecisionLog of BrainChain contract set 3.7.0 (testnet, chain 274630,
++`0x38143da17afAE4C994427744315348c904913B86`) keeps its owner in the low 20 bytes of storage
++slot 0, the attestation verifier in the low 20 bytes of slot 6, and packs `attestedAt` (bytes 0 to
++7) and `maxAttestationAge` (bytes 8 to 15) into slot 12.
++
++* `record_requires_fresh_attestation`: a successful `record(…)` ran over storage in which the
++  attestation verifier is the zero address, or the block time is at most `attestedAt` plus
++  `maxAttestationAge`.  Whoever the caller is: the brain key gets no exception.
++* `setMaxAttestationAge_requires_owner_in_bounds`: a successful `setMaxAttestationAge(uint64)` was
++  called by the owner, with an age between 21,600 seconds (6 hours) and 604,800 seconds (7 days).
++
++Slots are read from the storage the frame starts with.  Each theorem is about one frame running
++the certified bytes from pc 0 with an empty stack and memory, on a fork Blanc covers, that finishes
++normally.  Nothing is assumed about the caller, the call value, the calldata past the selector, the
++storage or the rest of the world.
++
++The walk: the cursor follows the checked certificate from entry 0 through solc's dispatcher to the
++entry point; the source run is then inverted through the ABI decoder (entry 31 with the enum check,
++entry 77, and the string decoder, entry 78; or the `uint64` decoder, entry 23) into the body
++(entry 32 or 24), up to the branch that either reverts or goes on.
++-/
++
++namespace Blanc.Lift.BrainChain.Log
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++/-- The owner in the state `b`: the low 20 bytes of slot 0 of the frame's own storage. -/
++def ownerIn (sevm : Sevm) (b : Devm) : Adr := (b.getStorVal sevm.currentTarget 0).toAdr
++
++/-- The attestation verifier in the state `b`: the low 20 bytes of slot 6. -/
++def attestationIn (sevm : Sevm) (b : Devm) : Adr := (b.getStorVal sevm.currentTarget 6).toAdr
++
++/-- Slot 12, which packs `attestedAt` and `maxAttestationAge`. -/
++def freshWord (sevm : Sevm) (b : Devm) : B256 := b.getStorVal sevm.currentTarget 12
++
++/-- `attestedAt`: bytes 0 to 7 of slot 12. -/
++def attestedAtIn (sevm : Sevm) (b : Devm) : Nat := (freshWord sevm b).toNat % 2 ^ 64
++
++/-- `maxAttestationAge`: bytes 8 to 15 of slot 12. -/
++def maxAttestationAgeIn (sevm : Sevm) (b : Devm) : Nat := (freshWord sevm b).toNat / 2 ^ 64 % 2 ^ 64
++
++/-- `record(uint8,bytes32,bytes32,bytes32,uint16,bytes32,string)`. -/
++def recordSelector : B256 := 0x80350e4d
++
++/-- `setMaxAttestationAge(uint64)`. -/
++def setMaxAttestationAgeSelector : B256 := 0xe37e71d4
++
++/-- `MIN_ATTESTATION_AGE`, 6 hours. -/
++def minAttestationAge : Nat := 21600
++
++/-- `MAX_ATTESTATION_AGE`, 7 days. -/
++def maxAttestationAgeBound : Nat := 604800
++
++theorem slot_zero : Bytes.toB256 [] = 0 := by decide
++
++theorem slot_six : Bytes.toB256 [0x06] = 6 := by decide
++
++theorem slot_twelve : Bytes.toB256 [0x0c] = 12 := by decide
++
++/-- The 64-bit mask solc builds as `(1 << 64) - 1`. -/
++theorem mask64_eq :
++    (Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat) - Bytes.toB256 [0x01] =
++      (2 ^ 64 - 1).toB256 := by decide
++
++theorem shift64_toNat : (Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat).toNat = 2 ^ 64 := by
++  decide
++
++theorem shift64_ne : Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat ≠ 0 := by decide
++
++theorem caller_slot {a : Adr} {w : B256}
++    (h : B256.eqCheck a.toB256
++      (((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01]) &&& w) ≠ 0) :
++    a = w.toAdr := by
++  have e := B256.eqCheck_ne_zero_iff.mp h
++  rw [mask_eq] at e
++  exact caller_of_masked e
++
++theorem zero_of_masked {w : B256}
++    (h : B256.eqCheck
++      (((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0xa0]).toNat) - Bytes.toB256 [0x01]) &&& w) 0 ≠ 0) :
++    w.toAdr = 0 := by
++  have e := eq_zero_of_iszero_ne_zero h
++  rw [mask_eq] at e
++  exact (caller_of_masked (a := 0) (by rw [e]; rfl)).symm
++
++/-- The low eight bytes of a word, as the code masks them. -/
++theorem low64_toNat (w : B256) :
++    (w &&& ((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat) - Bytes.toB256 [0x01])).toNat =
++      w.toNat % 2 ^ 64 := by
++  rw [mask64_eq, PackedWord.lowMask_toNat w (by decide)]
++
++/-- Bytes 8 to 15 of a word, as the code divides and masks them. -/
++theorem high64_toNat (w : B256) :
++    (((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat) - Bytes.toB256 [0x01]) &&&
++      (w / (Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat))).toNat =
++      w.toNat / 2 ^ 64 % 2 ^ 64 := by
++  rw [B256.and_comm, low64_toNat, B256.toNat_div shift64_ne, shift64_toNat]
++
++/-! ## From pc 0 to the entry points -/
++
++theorem root_selected {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F
++      ((SolcSignedQuery.compareLine .gt 0x95 0x07 0xd3 0x9a 0x00 0xf3).foldr SFunc.next
++        (.branch t_0029_c0 t_00f3_c0)) F.devm [Sevm.selector F.sevm] freeMem []) := by
++  have first : CursorStateAt code cert F t_0000_c0 F.devm [] Mem.empty [] :=
++    ⟨F, Cursor.start cert, .refl _, rfl, rfl, cursor_start cert_check pc onCode, rfl,
++      ⟨_, St.self stack memory⟩, rfl⟩
++  obtain ⟨guard⟩ := first.lineH cert_check success fork.stateGas
++    (SolcSignedQuery.prologue 0 0x0f) rfl
++    (by intro ni member xi same; subst ni
++        simp only [SolcSignedQuery.prologue, List.mem_cons, List.not_mem_nil, reduceCtorEq,
++          or_self] at member)
++    SolcSignedQuery.prologue_line
++  obtain ⟨_, ⟨entered⟩⟩ := SolcSignedQuery.guardSucc guard cert_check rfl success fork
++  obtain ⟨opened⟩ := entered.destH cert_check success fork.stateGas
++  obtain ⟨sized⟩ := opened.lineH cert_check success fork.stateGas
++    (SolcSignedQuery.sizeLine 0x01 0xa1) rfl
++    (by intro ni member xi same; subst ni
++        simp only [SolcSignedQuery.sizeLine, List.mem_cons, List.not_mem_nil, reduceCtorEq,
++          or_self] at member)
++    SolcSignedQuery.size_line
++  obtain ⟨_, ⟨selecting⟩⟩ := SolcSignedQuery.guardZero sized cert_check rfl success fork
++  exact selecting.lineH cert_check success fork.stateGas selectorLine0 rfl
++    (by intro ni member xi same; subst ni
++        simp only [selectorLine0, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_self] at member)
++    selector_line0
++
++theorem root_record {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = recordSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_0292_c109 F.devm [recordSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_zero o1 cert_check (by decide) success fork
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_zero c1 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c2 cert_check (by decide) rfl success fork
++
++theorem root_setMaxAttestationAge {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setMaxAttestationAgeSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_03c0_c101 F.devm [setMaxAttestationAgeSelector]
++      freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_zero selected cert_check (by decide) success fork
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_zero c0 cert_check (by decide) success fork
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_succ c1 cert_check (by decide) success fork
++  obtain ⟨o3⟩ := c2.destH cert_check success fork.stateGas
++  obtain ⟨c3⟩ := SolcSignedQuery.selector_eq_zero o3 cert_check (by decide) success fork
++  obtain ⟨c4⟩ := SolcSignedQuery.selector_eq_zero c3 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c4 cert_check (by decide) rfl success fork
++
++/-! ## The ABI decoders -/
++
++section Decoders
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat}
++
++include project in
++/-- The `Kind` decoder (entry 77, ending in entry 11): the calldata word, checked below 5. -/
++theorem kind_returned {h r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: r :: R) M G) t_13d7_c77 (.returned D)) :
++    ∃ G', D = St b (Sevm.dataWord sevm h :: R) M G' := by
++  unfold t_13d7_c77 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead rfl dead).elim
++  rw [show cert.prog[11]? = some t_0ef4_c11 from rfl] at entry
++  cases entry
++  unfold t_0ef4_c11 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next
++  exact rpw_ret run
++
++include project in
++/-- The `string calldata` decoder (entry 78) returns two words and keeps the world. -/
++theorem string_returned {o e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (o :: e :: r :: R) M G) t_1355_c78 (.returned D)) :
++    ∃ z0 z1 G', D = St b (z0 :: z1 :: R) M G' := by
++  unfold t_1355_c78 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_1365_c78 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_137b_c78 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_1392_c78 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl⟩
++
++include project in
++/-- The last block of `record`'s decoder (entry 31): it drops its scratch words and returns. -/
++theorem tail31_returned {a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 r : B256} {R : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: a8 :: a9 :: a10 :: a11 :: a12 :: r ::
++        R) M G) t_1487_c31 (.returned D)) :
++    ∃ G', D = St b (a0 :: a1 :: a5 :: a6 :: a7 :: a8 :: a9 :: a10 :: R) M G' := by
++  unfold t_1487_c31 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  exact rpw_ret run
++
++set_option maxHeartbeats 1000000 in
++include project in
++/-- `record`'s decoder (entry 31) returns eight words and keeps the world. -/
++theorem record_returned {h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: e :: r :: R) M G) t_140f_c31 (.returned D)) :
++    ∃ y0 y1 y2 y3 y4 y5 y6 y7 G',
++      D = St b (y0 :: y1 :: y2 :: y3 :: y4 :: y5 :: y6 :: y7 :: R) M G' := by
++  unfold t_140f_c31 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_1426_c31 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next
++  obtain ⟨_, D1, callee, run⟩ :=
++    rpw_callOver (S' := [77, 11]) (g := t_13d7_c77) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := kind_returned project callee
++  unfold t_142f_c31 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_145a_c31 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_147b_c31 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D2, callee, run⟩ :=
++    rpw_callOver (S' := [78]) (g := t_1355_c78) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, _, _, rfl⟩ := string_returned project callee
++  obtain ⟨_, rfl⟩ := tail31_returned project run
++  exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩
++
++include project in
++/-- The `uint64` decoder (entry 23, ending in entry 16): the calldata word at the head, which it
++requires to fit in 64 bits. -/
++theorem uint64_returned {h e r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (h :: e :: r :: R) M G) t_1574_c23 (.returned D)) :
++    (∃ G', D = St b (Sevm.dataWord sevm h :: R) M G') ∧
++      Sevm.dataWord sevm h = Sevm.dataWord sevm h &&&
++        ((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat) - Bytes.toB256 [0x01]) := by
++  unfold t_1574_c23 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_1584_c23 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨fits, g, _, entry, run⟩
++  · exact (rpw_dead rfl dead).elim
++  rw [show cert.prog[16]? = some t_154a_c16 from rfl] at entry
++  cases entry
++  unfold t_154a_c16 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  exact ⟨rpw_ret run, B256.eqCheck_ne_zero_iff.mp fits⟩
++
++end Decoders
++
++/-! ## The bodies -/
++
++section Bodies
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {o : Outcome}
++
++include project in
++/-- The checked addition `uint256(attestedAt) + maxAttestationAge` (entry 57, ending in entry 9). -/
++theorem add57_returned {a m r : B256} {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (a :: m :: r :: R) M G) t_1775_c57 (.returned D)) :
++    ∃ G', D = St b ((m + a) :: R) M G' := by
++  unfold t_1775_c57 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_jumpsDead dead (by decide +kernel)).elim
++  rw [show cert.prog[9]? = some t_0a4c_c9 from rfl] at entry
++  cases entry
++  unfold t_0a4c_c9 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next
++  exact rpw_ret run
++
++/-- What `record`'s freshness check leaves when it goes on: the block time is at most the sum it
++computes from slot 12, `maxAttestationAge + attestedAt`, which cannot wrap. -/
++theorem fresh_of_flag {w12 ts : B256}
++    (flag : B256.gtCheck ts
++        ((((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat) - Bytes.toB256 [0x01]) &&&
++          (w12 / (Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat))) +
++          (w12 &&& ((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat) -
++            Bytes.toB256 [0x01]))) = 0) :
++    ts.toNat ≤ w12.toNat % 2 ^ 64 + w12.toNat / 2 ^ 64 % 2 ^ 64 := by
++  have le := toNat_le_of_gtCheck_eq_zero flag
++  have hi := high64_toNat w12
++  have lo := low64_toNat w12
++  have hib : w12.toNat / 2 ^ 64 % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by decide)
++  have lob : w12.toNat % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by decide)
++  rw [B256.toNat_add_eq_of_nof _ _ (by unfold B256.Nof; rw [hi, lo]; omega), hi, lo] at le
++  omega
++
++set_option maxHeartbeats 1000000 in
++include project in
++/-- `record`'s body (entry 32) goes on past its checks only if the attestation verifier in `b` is
++zero, or the block time is at most `attestedAt + maxAttestationAge` as `b` stores them. -/
++theorem record_body {y0 y1 y2 y3 y4 y5 y6 y7 : B256} {S : List B256}
++    (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (y0 :: y1 :: y2 :: y3 :: y4 :: y5 :: y6 :: y7 :: S) M G) t_0ac5_c32 o) :
++    attestationIn sevm b = 0 ∨
++      sevm.benvStat.time.toNat ≤ attestedAtIn sevm b + maxAttestationAgeIn sevm b := by
++  unfold t_0ac5_c32 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_0af2_c32 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_jumpsDead dead (by decide +kernel)).elim
++  unfold t_0b05_c32 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_0b23_c32 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  unfold t_0b4a_c32 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨closed, _, _, _, _⟩
++  rotate_left
++  · have z := zero_of_masked closed
++    rw [slot_six, afterSload_getStorVal] at z
++    exact .inl z
++  unfold t_0b5f_c32 at run
++  inv_next; inv_next
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_div (project step)
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D1, callee, run⟩ :=
++    rpw_callOver (S' := [57, 9, 88]) (g := t_1775_c57) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := add57_returned project callee
++  unfold t_0b7e_c32 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_timestamp (project step)
++  inv_next
++  unfold t_0b81_c10 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨fresh, _, _⟩
++  · exact (rpw_dead rfl dead).elim
++  have r := fresh_of_flag (eq_zero_of_iszero_ne_zero fresh)
++  rw [slot_twelve, afterSload_getStorVal, afterSload_getStorVal] at r
++  exact .inr r
++
++include project in
++/-- `setMaxAttestationAge`'s body (entry 24, with the shared check in entry 14) goes on past its
++checks only for the owner, and only for an age within the bounds. -/
++theorem setMaxAttestationAge_body {v : B256} {S : List B256}
++    (fork : CoveredFork sevm.benvStat.fork)
++    (fits : v = v &&& ((Bytes.toB256 [0x01] <<< (Bytes.toB256 [0x40]).toNat) - Bytes.toB256 [0x01]))
++    (run : SFunc.RunP P cert.prog sevm (St b (v :: S) M G) t_10e7_c24 o) :
++    sevm.caller = ownerIn sevm b ∧ minAttestationAge ≤ v.toNat ∧
++      v.toNat ≤ maxAttestationAgeBound := by
++  unfold t_10e7_c24 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sload fork.shanghaiOnwards (project step)
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨isOwner, _, run⟩
++  · exact (rpw_dead rfl dead).elim
++  rw [slot_zero] at isOwner
++  have owner := caller_slot isOwner
++  unfold t_1111_c24 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++  inv_next; inv_next
++  rcases rpw_branchTo run with ⟨notShort, _, run⟩ | ⟨short, g, _, entry, run⟩
++  · unfold t_1125_c24 at run
++    inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next; inv_next
++    inv_next
++    unfold t_1135_c14 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    inv_next; inv_next
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨notLong, _, _⟩
++    · exact (rpw_dead rfl dead).elim
++    have lo := toNat_ge_of_ltCheck_eq_zero notShort
++    have hi := toNat_le_of_gtCheck_eq_zero (eq_zero_of_iszero_ne_zero notLong)
++    rw [← fits, show (Bytes.toB256 [0x54, 0x60]).toNat = 21600 by decide] at lo
++    rw [← fits, show (Bytes.toB256 [0x09, 0x3a, 0x80]).toNat = 604800 by decide] at hi
++    exact ⟨owner, lo, hi⟩
++  · rw [show cert.prog[14]? = some t_1135_c14 from rfl] at entry
++    cases entry
++    unfold t_1135_c14 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    inv_next; inv_next
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨zero, _, _⟩
++    · exact (rpw_dead rfl dead).elim
++    exact absurd (eq_zero_of_iszero_ne_zero zero) short
++
++end Bodies
++
++section Walks
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {G : Nat} {o : Outcome}
++
++include project in
++theorem record_entry (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b [recordSelector] freeMem G) t_0292_c109 o) :
++    attestationIn sevm b = 0 ∨
++      sevm.benvStat.time.toNat ≤ attestedAtIn sevm b + maxAttestationAgeIn sevm b := by
++  unfold t_0292_c109 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [31, 77, 11, 78]) (g := t_140f_c31) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := record_returned project callee
++  unfold t_02a0_c109 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_0ac5_c32) rfl run
++  · exact record_body project fork body
++  · exact record_body project fork body
++
++include project in
++theorem setMaxAttestationAge_entry (fork : CoveredFork sevm.benvStat.fork)
++    (run : SFunc.RunP P cert.prog sevm (St b [setMaxAttestationAgeSelector] freeMem G)
++      t_03c0_c101 o) :
++    sevm.caller = ownerIn sevm b ∧
++      minAttestationAge ≤ (Sevm.dataWord sevm (Bytes.toB256 [0x04])).toNat ∧
++      (Sevm.dataWord sevm (Bytes.toB256 [0x04])).toNat ≤ maxAttestationAgeBound := by
++  unfold t_03c0_c101 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next; inv_next; inv_next; inv_next; inv_next
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [23, 16]) (g := t_1574_c23) (by decide +kernel) rfl (by decide) run
++  obtain ⟨⟨_, rfl⟩, fits⟩ := uint64_returned project callee
++  unfold t_03ce_c101 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  inv_next
++  obtain ⟨_, ⟨_, body, _⟩ | ⟨_, body, _⟩⟩ := rpw_call (g := t_10e7_c24) rfl run
++  · exact setMaxAttestationAge_body project fork fits body
++  · exact setMaxAttestationAge_body project fork fits body
++
++end Walks
++
++/-! ## The theorems -/
++
++/-- **The brain key records only while its attestation is fresh.**  If a run of the DecisionLog's
++deployed bytes with selector `record(uint8,bytes32,bytes32,bytes32,uint16,bytes32,string)`
++succeeds, then in the frame's starting storage the attestation verifier (slot 6) is the zero
++address, or the block time is at most `attestedAt + maxAttestationAge` (the low and the next eight
++bytes of slot 12).  Nothing is assumed about the caller. -/
++theorem record_requires_fresh_attestation {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = recordSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    attestationIn F.sevm F.devm = 0 ∨
++      F.sevm.benvStat.time.toNat ≤
++        attestedAtIn F.sevm F.devm + maxAttestationAgeIn F.sevm F.devm := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_record pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  exact record_entry (fun h => StepIn.toRun h) fork run
++
++/-- **Only the owner sets the attestation age, and only within its bounds.**  If a run of the
++DecisionLog's deployed bytes with selector `setMaxAttestationAge(uint64)` succeeds, the caller is the
++owner in the frame's starting storage (slot 0), and the age argument (the calldata word at offset
++4) is at least 21,600 and at most 604,800 seconds. -/
++theorem setMaxAttestationAge_requires_owner_in_bounds {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = setMaxAttestationAgeSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
++    F.sevm.caller = ownerIn F.sevm F.devm ∧
++      minAttestationAge ≤ (Sevm.argWord F.sevm 0).toNat ∧
++      (Sevm.argWord F.sevm 0).toNat ≤ maxAttestationAgeBound := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_setMaxAttestationAge pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  have arg : Sevm.argWord F.sevm 0 = Sevm.dataWord F.sevm (Bytes.toB256 [0x04]) := by
++    unfold Sevm.argWord
++    congr 1
++  rw [arg]
++  exact setMaxAttestationAge_entry (fun h => StepIn.toRun h) fork run
++
++end Blanc.Lift.BrainChain.Log
+diff --git a/Blanc/Lift/BrainChain/Log/Writes.lean b/Blanc/Lift/BrainChain/Log/Writes.lean
+new file mode 100644
+index 0000000..47356ec
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Log/Writes.lean
+@@ -0,0 +1,124 @@
++import Blanc.Lift.BrainChain.Log.Guards
++import Blanc.Lift.BrainChain.LogWs.Check
++import Blanc.Lift.WriteSiteReachHistory
++
++/-!
++# DecisionLog: which calls write the word that holds `maxAttestationAge`
++
++Slot 12 of the DecisionLog packs `attestedAt` (bytes 0 to 7) and `maxAttestationAge` (bytes 8 to
++15).  `freshWord_writes`: every `SSTORE` to slot 12 that a frame running the DecisionLog's bytes
++executes is in a call to `setMaxAttestationAge(uint64)`, `setBrain(address)` or
++`attestBrain(bytes)`, unless the slot was computed with Keccak-256 from the call's own calldata (a
++mapping entry or a field of one) and came out as 12, or the call is `record(…)`, which writes the
++new decision at slots derived from the decision counter in storage, which the write-site
++certificate does not resolve (in the source they are fields of a mapping entry, addressed by
++Keccak-256 like the previous case).  `setBrain` and `attestBrain` write the word to renew
++`attestedAt`; what they write is not stated here.
++
++The proof reads the kernel-checked write-site certificate (`LogWs`): `all_sites_classified` decides
++by kernel evaluation that each of its 16 root sites names a constant slot other than 12, is reached
++only under one of the four selectors, or names a Keccak-addressed slot.
++-/
++
++namespace Blanc.Lift.BrainChain.Log
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite
++
++/-- `setBrain(address)`. -/
++def setBrainSelector : B256 := 0xb0d177ca
++
++/-- `attestBrain(bytes)`. -/
++def attestBrainSelector : B256 := 0x19ffc669
++
++theorem log_wsCert : wsCert cert LogWs.implWsAnn = true :=
++  wsCert_of_wsFrom (by decide +kernel) LogWs.ws_rest_0
++
++/-- A known constant slot other than 12. -/
++def constOther : Term → Bool
++  | .const c => decide (c ≠ 12)
++  | _ => false
++
++/-- A known slot computed with Keccak-256: `keccak256(key ‖ base)`, possibly plus a constant. -/
++def hashShaped (t : Term) : Bool :=
++  t.known && match t with
++    | .kecc _ _ => true
++    | .op2 .add (.kecc _ _) (.const _) => true
++    | _ => false
++
++/-- The selector guard the site is reached under is `setMaxAttestationAge`, `setBrain`,
++`attestBrain` or `record`. -/
++def freshSelectorGuard : List (Term × B256) → Bool
++  | (t, v) :: _ => decide (t = .op2 .shr (.const 0xe0) (.cd (.const 0x0))) &&
++      decide (v = setMaxAttestationAgeSelector ∨ v = setBrainSelector ∨ v = attestBrainSelector ∨
++        v = recordSelector)
++  | [] => false
++
++def classified (s : Site) : Bool :=
++  constOther s.slot || freshSelectorGuard s.guards || hashShaped s.slot
++
++theorem all_sites_classified : (wsRoot LogWs.implWsAnn).all classified = true := by
++  decide +kernel
++
++theorem constOther_ne {t : Term} {ε : Env} {w : B256} (h : constOther t = true)
++    (den : t.Den ε w) : w ≠ 12 := by
++  cases t with
++  | const c =>
++    have e : w = c := den rfl
++    subst e
++    simpa only [constOther, decide_eq_true_eq] using h
++  | _ => simp only [constOther, Bool.false_eq_true] at h
++
++theorem selector_of_guard {gs : List (Term × B256)} {sevm : Sevm}
++    (h : freshSelectorGuard gs = true)
++    (holds : ∀ g ∈ gs, g.1.Den (Env.root sevm) g.2) :
++    Sevm.selector sevm = setMaxAttestationAgeSelector ∨ Sevm.selector sevm = setBrainSelector ∨
++      Sevm.selector sevm = attestBrainSelector ∨ Sevm.selector sevm = recordSelector := by
++  cases gs with
++  | nil => simp only [freshSelectorGuard, Bool.false_eq_true] at h
++  | cons g rest =>
++    obtain ⟨t, v⟩ := g
++    simp only [freshSelectorGuard, Bool.and_eq_true, decide_eq_true_eq] at h
++    obtain ⟨rfl, which⟩ := h
++    have e := holds _ List.mem_cons_self rfl
++    rw [BrainChain.selector_term_eval] at e
++    rw [← e]
++    exact which
++
++/-- The Keccak-addressed slots a DecisionLog frame computes from its calldata: the slot term of a
++root write site of hash shape, evaluated on the frame's caller, address and calldata. -/
++def HashSlot (sevm : Sevm) (w : B256) : Prop :=
++  ∃ site ∈ wsRoot LogWs.implWsAnn, hashShaped site.slot = true ∧
++    w = site.slot.eval (Env.root sevm)
++
++/-- **Who writes `maxAttestationAge`'s word.**  Every `SSTORE` to slot 12 executed by a frame that
++runs the DecisionLog's deployed bytes from pc 0 is in a call to `setMaxAttestationAge(uint64)`,
++`setBrain(address)` or `attestBrain(bytes)`, or in a call to `record`, or writes a Keccak-addressed
++slot computed from the call's own calldata that came out as 12. -/
++theorem freshWord_writes {root node : Exec.Deriv} (pc : root.pc = 0)
++    (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
++    (chain : Exec.Deriv.ParentPrefix root node)
++    {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write)
++    (slot : write.key = 12) :
++    Sevm.selector root.sevm = setMaxAttestationAgeSelector ∨
++      Sevm.selector root.sevm = setBrainSelector ∨
++      Sevm.selector root.sevm = attestBrainSelector ∨ Sevm.selector root.sevm = recordSelector ∨
++      HashSlot root.sevm 12 := by
++  obtain ⟨site, member, den, guards, -⟩ :=
++    successfulSstore_site cert_check log_wsCert pc onCode fork.rules_stateGas_none chain found
++  have cls := List.all_eq_true.mp all_sites_classified site member
++  simp only [classified, Bool.or_eq_true] at cls
++  rcases cls with (other | guarded) | hashed
++  · exact absurd slot (constOther_ne other den)
++  · rcases selector_of_guard guarded guards with h | h | h | h
++    · exact .inl h
++    · exact .inr (.inl h)
++    · exact .inr (.inr (.inl h))
++    · exact .inr (.inr (.inr (.inl h)))
++  · refine .inr (.inr (.inr (.inr ⟨site, member, hashed, ?_⟩)))
++    have known : site.slot.known = true := by
++      simp only [hashShaped, Bool.and_eq_true] at hashed
++      exact hashed.1
++    rw [← slot]
++    exact den known
++
++end Blanc.Lift.BrainChain.Log
+-- 
+2.43.0
+

@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Rebuilds the Lean proofs about BrainChain's GuardianGate, TaskBoard and DecisionExecutor from
-# pinned sources and checks them.
+# Rebuilds the Lean proofs about BrainChain's GuardianGate, TaskBoard and DecisionExecutor on
+# mainnet, and the DecisionLog of contract set 3.7.0 on testnet, from pinned sources and checks them.
 #
 # Needs git and curl, plus perl, xxd or python3 to turn hex into bytes. Everything else (elan, the
 # Lean toolchain, Blanc, Jaune, the Mathlib cache) is fetched into $WORK (default ./work) and
 # $ELAN_HOME (default ~/.elan). The only calls to BrainChain are reads: eth_chainId and
 # eth_getCode.
 #
-# Environment: WORK, ELAN_HOME, RPC_URL, REPLAY_JOBS (default 4), SKIP_REPLAY=1.
+# Environment: WORK, ELAN_HOME, RPC_URL, TESTNET_RPC_URL, REPLAY_JOBS (default 4), SKIP_REPLAY=1.
 set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=0cfa8e9aabce83ea13df1ab313d22e687d64b927
+PROOF_HEAD=72004c22778bb732b59402a20369d4edec33d0a4
 CHAIN_ID=0x430e7
 RPC_URL=${RPC_URL:-https://rpc.usebrainchain.com}
+TESTNET_CHAIN_ID=0x430c6
+TESTNET_RPC_URL=${TESTNET_RPC_URL:-https://rpc.testnet.usebrainchain.com}
 ELAN_INIT=https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
 
-# name, address, runtime size, runtime sha256
+# name, chain, address, runtime size, runtime sha256
 CONTRACTS=(
-  "gate 0x3e5e23a5fF6548958ab3dDf42c51A59713cE550C 1480 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
-  "board 0xf72857aABB25Fe1393b57d2356A090A7000ED13e 17313 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
-  "executor 0x0eDd6c7dC362BC8ee4601A09d72eB7c651FcD88f 10011 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f"
+  "gate mainnet 0x3e5e23a5fF6548958ab3dDf42c51A59713cE550C 1480 3afb4a48cdac97d7ab4d728c09f1c20c107279c7e73c523db29b98dec9d7aac1"
+  "board mainnet 0xf72857aABB25Fe1393b57d2356A090A7000ED13e 17313 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+  "executor mainnet 0x0eDd6c7dC362BC8ee4601A09d72eB7c651FcD88f 10011 1eaf452b420dabde6aef8e313153336b61e1ba9126ece3e8473547c0885ba06f"
+  "log testnet 0x38143da17afAE4C994427744315348c904913B86 6161 9be40336fa099c9a7be8a6759878540e8f3661777a1783d00c2723ce9df8f76f"
 )
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -64,6 +67,14 @@ MODULES=(
   Blanc.Lift.BrainChain.Board.RecordDecode Blanc.Lift.BrainChain.Board.MemLemmas
   Blanc.Lift.BrainChain.Board.TailLog Blanc.Lift.BrainChain.Board.RulingLog
   Blanc.Lift.BrainChain.Board.RulePaysLog Blanc.Lift.BrainChain.Board.AppealLog
+  Blanc.Lift.BrainChain.Log.Cert Blanc.Lift.BrainChain.Log.CheckTries
+  Blanc.Lift.BrainChain.Log.CheckPart0 Blanc.Lift.BrainChain.Log.CheckPart1
+  Blanc.Lift.BrainChain.Log.CheckPart2 Blanc.Lift.BrainChain.Log.CheckPart3
+  Blanc.Lift.BrainChain.Log.Check Blanc.Lift.BrainChain.Log.Jumps
+  Blanc.Lift.BrainChain.LogWs.Ann Blanc.Lift.BrainChain.LogWs.Check0
+  Blanc.Lift.BrainChain.LogWs.Check1 Blanc.Lift.BrainChain.LogWs.Check2
+  Blanc.Lift.BrainChain.LogWs.Check3 Blanc.Lift.BrainChain.LogWs.Check
+  Blanc.Lift.BrainChain.Log.Guards Blanc.Lift.BrainChain.Log.Writes
 )
 
 START=$SECONDS
@@ -83,11 +94,12 @@ unhex() {
   fi
 }
 
-rpc() {
+rpc_at() {
   curl -sS --fail --retry 3 -X POST -H 'Content-Type: application/json' \
-    --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$RPC_URL" |
+    --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$2\",\"params\":$3}" "$1" |
     sed -n 's/.*"result":"\(0x[0-9a-fA-F]*\)".*/\1/p' | tr 'A-F' 'a-f'
 }
+rpc() { rpc_at "$RPC_URL" "$@"; }
 
 section "host"
 for tool in git curl tar; do command -v "$tool" >/dev/null || fail "$tool is required"; done
@@ -159,8 +171,12 @@ section "the certified bytes are the deployed contracts"
 printed=$(in_src lake env lean "$ROOT/lean/CodeHex.lean") || fail "lean/CodeHex.lean"
 chain=$(rpc eth_chainId '[]') || fail "no answer from $RPC_URL"
 [[ $chain == "$CHAIN_ID" ]] || fail "$RPC_URL reports chain ${chain:-nothing}, expected $CHAIN_ID (274663)"
+chain=$(rpc_at "$TESTNET_RPC_URL" eth_chainId '[]') || fail "no answer from $TESTNET_RPC_URL"
+[[ $chain == "$TESTNET_CHAIN_ID" ]] ||
+  fail "$TESTNET_RPC_URL reports chain ${chain:-nothing}, expected $TESTNET_CHAIN_ID (274630)"
 for row in "${CONTRACTS[@]}"; do
-  read -r name address size digest <<<"$row"
+  read -r name net address size digest <<<"$row"
+  if [[ $net == testnet ]]; then url=$TESTNET_RPC_URL id=274630; else url=$RPC_URL id=274663; fi
   hex=$(awk -v n="$name" '$1 == n {print $2}' <<<"$printed")
   [[ $hex =~ ^0x[0-9a-f]+$ ]] || fail "lean/CodeHex.lean printed no bytes for $name"
   got_size=$(( (${#hex} - 2) / 2 ))
@@ -169,10 +185,10 @@ for row in "${CONTRACTS[@]}"; do
   [[ $got_size == "$size" && $got_sha == "$digest" ]] || fail "expected $size bytes, sha256 $digest"
   repo_hex=$(tr -d ' \n' < "$ROOT/onchain/$name-runtime.hex" | tr 'A-F' 'a-f')
   [[ ${repo_hex#0x} == "${hex#0x}" ]] || fail "onchain/$name-runtime.hex differs from the certified bytes"
-  deployed=$(rpc eth_getCode "[\"$address\",\"latest\"]") || fail "eth_getCode failed"
+  deployed=$(rpc_at "$url" eth_getCode "[\"$address\",\"latest\"]") || fail "eth_getCode failed"
   [[ -n $deployed ]] || fail "eth_getCode returned nothing for $address"
-  [[ $deployed == "$hex" ]] || fail "the code at $address on chain 274663 differs from the certified bytes"
-  echo "$name: eth_getCode($address) on chain 274663 is identical"
+  [[ $deployed == "$hex" ]] || fail "the code at $address on chain $id differs from the certified bytes"
+  echo "$name: eth_getCode($address) on chain $id is identical"
 done
 took
 
@@ -207,5 +223,5 @@ if [[ ${SKIP_REPLAY:-0} != 1 ]]; then
 fi
 
 total=$((SECONDS - START))
-printf '\nPASS: %d theorems about BrainChain contracts on chain 274663, on bytes identical to the chain, in %d min %d s\n' \
+printf '\nPASS: %d theorems about BrainChain contracts on chains 274663 and 274630, on bytes identical to the chain, in %d min %d s\n' \
   "$expected" $((total / 60)) $((total % 60))

@@ -56,6 +56,26 @@ Paths are in the patched Blanc tree at commit `63a8b91` (`work/blanc` after `./c
 | The certificate checks against the 10,011 deployed bytes | `Executor.cert_check` | `Executor/Check.lean:33` | 214 |
 | Its jump destinations check against the deployed bytes | `Executor.jumps_ok` | `Executor/Jumps.lean:10` | 217 |
 
+## DecisionLog of contract set 3.7.0 on testnet (`Log`)
+
+BrainChain testnet (chain 274630), `0x38143da17afAE4C994427744315348c904913B86`, 6,161 bytes, sha256 `9be40336fa099c9a7be8a6759878540e8f3661777a1783d00c2723ce9df8f76f`. Paths are in the patched tree at commit `72004c2`.
+
+| Claim | Lean name | Statement | Pin |
+|---|---|---|---|
+| A successful `record(…)` ran with the attestation verifier (slot 6) zero, or with the block time at most `attestedAt + maxAttestationAge` (bytes 0 to 7 and 8 to 15 of slot 12); nothing is assumed about the caller | `Log.record_requires_fresh_attestation` | `Log/Guards.lean:523` | 890 |
+| A successful `setMaxAttestationAge(uint64)` was called by the owner (slot 0), with an age from 21,600 to 604,800 seconds | `Log.setMaxAttestationAge_requires_owner_in_bounds` | `Log/Guards.lean:543` | 901 |
+| Every `SSTORE` to slot 12 a DecisionLog frame executes is in a call to `setMaxAttestationAge`, `setBrain`, `attestBrain` or `record`, or at a Keccak slot the call computed as 12 | `Log.freshWord_writes` | `Log/Writes.lean:97` | 912 |
+| The certificate checks against the 6,161 deployed bytes | `Log.cert_check` | `Log/Check.lean:27` | 884 |
+| Its jump destinations check against the deployed bytes | `Log.jumps_ok` | `Log/Jumps.lean:10` | 887 |
+
+| Name | Meaning | Definition | Pin |
+|---|---|---|---|
+| `Log.ownerIn`, `Log.attestationIn` | the low 20 bytes of slot 0 and of slot 6 of the frame's starting storage | `Log/Guards.lean:36`, `:39` | 836, 840 |
+| `Log.freshWord`, `Log.attestedAtIn`, `Log.maxAttestationAgeIn` | slot 12; its value modulo 2^64; its value divided by 2^64, modulo 2^64 | `Log/Guards.lean:42`, `:45`, `:48` | 844, 847, 851 |
+| `Log.minAttestationAge`, `Log.maxAttestationAgeBound` | 21,600 and 604,800 | `Log/Guards.lean:57`, `:60` | 867, 870 |
+| `Log.recordSelector`, `Log.setMaxAttestationAgeSelector`, `Log.setBrainSelector`, `Log.attestBrainSelector` | `0x80350e4d`, `0xe37e71d4`, `0xb0d177ca`, `0x19ffc669` | `Log/Guards.lean`, `Log/Writes.lean` | 855 to 864 |
+| `Log.HashSlot`, `Log.hashShaped` | a slot a root write site computes with Keccak-256 from the frame's calldata | `Log/Writes.lean:89` | 873, 878 |
+
 ## Definitions the statements unfold to
 
 | Name | Meaning | Definition | Pin |

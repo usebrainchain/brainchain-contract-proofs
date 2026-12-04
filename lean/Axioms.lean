@@ -16,6 +16,7 @@ import Blanc.Lift.BrainChain.Board.AppealPays
 import Blanc.Lift.BrainChain.Board.RulingLog
 import Blanc.Lift.BrainChain.Board.RulePaysLog
 import Blanc.Lift.BrainChain.Board.AppealLog
+import Blanc.Lift.BrainChain.Log.Writes
 
 /-!
 # Axioms behind every headline theorem
@@ -74,3 +75,6 @@ import Blanc.Lift.BrainChain.Board.AppealLog
 #print axioms Blanc.Lift.BrainChain.Board.req148F_returned
 #print axioms Blanc.Lift.BrainChain.Board.rule_pays_on_ruling_by_log
 #print axioms Blanc.Lift.BrainChain.Board.ruleAppeal_pays_on_ruling_by_log
+#print axioms Blanc.Lift.BrainChain.Log.record_requires_fresh_attestation
+#print axioms Blanc.Lift.BrainChain.Log.setMaxAttestationAge_requires_owner_in_bounds
+#print axioms Blanc.Lift.BrainChain.Log.freshWord_writes

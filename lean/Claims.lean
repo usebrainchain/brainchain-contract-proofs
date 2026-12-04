@@ -15,6 +15,7 @@ import Blanc.Lift.BrainChain.Board.AppealWalk
 import Blanc.Lift.BrainChain.Board.AppealPays
 import Blanc.Lift.BrainChain.Board.RulePaysLog
 import Blanc.Lift.BrainChain.Board.AppealLog
+import Blanc.Lift.BrainChain.Log.Writes
 
 /-!
 # The exact statements, pinned
@@ -826,3 +827,98 @@ example {R N : Exec.Deriv}
   ruleAppeal_pays_on_ruling_by_log pc onCode stack memory selector fork hrep hrepS chain external
 
 end Blanc.Lift.BrainChain.Board
+
+/-! DecisionLog of contract set 3.7.0 on testnet (`Blanc.Lift.BrainChain.Log`). -/
+
+namespace Blanc.Lift.BrainChain.Log
+open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite
+
+-- BrainChain: Log.ownerIn
+example (sevm : Sevm) (b : Devm) :
+    ownerIn sevm b = (b.getStorVal sevm.currentTarget 0).toAdr := rfl
+
+-- BrainChain: Log.attestationIn
+example (sevm : Sevm) (b : Devm) :
+    attestationIn sevm b = (b.getStorVal sevm.currentTarget 6).toAdr := rfl
+
+-- BrainChain: Log.freshWord
+example (sevm : Sevm) (b : Devm) : freshWord sevm b = b.getStorVal sevm.currentTarget 12 := rfl
+
+-- BrainChain: Log.attestedAtIn
+example (sevm : Sevm) (b : Devm) :
+    attestedAtIn sevm b = (freshWord sevm b).toNat % 2 ^ 64 := rfl
+
+-- BrainChain: Log.maxAttestationAgeIn
+example (sevm : Sevm) (b : Devm) :
+    maxAttestationAgeIn sevm b = (freshWord sevm b).toNat / 2 ^ 64 % 2 ^ 64 := rfl
+
+-- BrainChain: Log.recordSelector
+example : recordSelector = (0x80350e4d : B256) := rfl
+
+-- BrainChain: Log.setMaxAttestationAgeSelector
+example : setMaxAttestationAgeSelector = (0xe37e71d4 : B256) := rfl
+
+-- BrainChain: Log.setBrainSelector
+example : setBrainSelector = (0xb0d177ca : B256) := rfl
+
+-- BrainChain: Log.attestBrainSelector
+example : attestBrainSelector = (0x19ffc669 : B256) := rfl
+
+-- BrainChain: Log.minAttestationAge
+example : minAttestationAge = 21600 := rfl
+
+-- BrainChain: Log.maxAttestationAgeBound
+example : maxAttestationAgeBound = 604800 := rfl
+
+-- BrainChain: Log.HashSlot
+example (sevm : Sevm) (w : B256) :
+    HashSlot sevm w = ∃ site ∈ wsRoot LogWs.implWsAnn, hashShaped site.slot = true ∧
+      w = site.slot.eval (Env.root sevm) := rfl
+
+-- BrainChain: Log.hashShaped
+example (t : Term) : hashShaped t = (t.known && match t with
+    | .kecc _ _ => true
+    | .op2 .add (.kecc _ _) (.const _) => true
+    | _ => false) := rfl
+
+-- BrainChain: Log.cert_check
+example : Cert.check code cert = true := cert_check
+
+-- BrainChain: Log.jumps_ok
+example : Cert.jumpsOk code cert = true := jumps_ok
+
+-- BrainChain: Log.record_requires_fresh_attestation
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = recordSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    attestationIn F.sevm F.devm = 0 ∨
+      F.sevm.benvStat.time.toNat ≤
+        attestedAtIn F.sevm F.devm + maxAttestationAgeIn F.sevm F.devm :=
+  record_requires_fresh_attestation pc onCode stack memory selector success fork
+
+-- BrainChain: Log.setMaxAttestationAge_requires_owner_in_bounds
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = setMaxAttestationAgeSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    F.sevm.caller = ownerIn F.sevm F.devm ∧
+      minAttestationAge ≤ (Sevm.argWord F.sevm 0).toNat ∧
+      (Sevm.argWord F.sevm 0).toNat ≤ maxAttestationAgeBound :=
+  setMaxAttestationAge_requires_owner_in_bounds pc onCode stack memory selector success fork
+
+-- BrainChain: Log.freshWord_writes
+example {root node : Exec.Deriv} (pc : root.pc = 0)
+    (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
+    (chain : Exec.Deriv.ParentPrefix root node)
+    {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write)
+    (slot : write.key = 12) :
+    Sevm.selector root.sevm = setMaxAttestationAgeSelector ∨
+      Sevm.selector root.sevm = setBrainSelector ∨
+      Sevm.selector root.sevm = attestBrainSelector ∨ Sevm.selector root.sevm = recordSelector ∨
+      HashSlot root.sevm 12 :=
+  freshWord_writes pc onCode fork chain found slot
+
+end Blanc.Lift.BrainChain.Log
