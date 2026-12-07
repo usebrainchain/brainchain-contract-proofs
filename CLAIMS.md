@@ -6,11 +6,11 @@ Paths are in the patched Blanc tree at commit `63a8b91` (`work/blanc` after `./c
 
 | Claim | Lean name | Statement | Pin |
 |---|---|---|---|
-| A successful `setPaused(bool,string)` was called by the Safe, or by the watcher with a nonzero `paused` word | `Gate.setPaused_requires_safe_or_watcher` | `Gate/Guards.lean:450` | 41 |
-| A successful `setPaused(false, …)` was called by the Safe | `Gate.unpause_requires_safe` | `Gate/Guards.lean:468` | 51 |
-| A successful `veto(uint256,string)` was called by the Safe or the watcher | `Gate.veto_requires_safe_or_watcher` | `Gate/Guards.lean:483` | 61 |
-| A successful `setWatcher(address)` was called by the Safe | `Gate.setWatcher_requires_safe` | `Gate/Guards.lean:499` | 70 |
-| Every `SSTORE` a gate frame executes writes slot 0, in a `setWatcher` call by the Safe | `Gate.storage_writes` | `Gate/Writes.lean:33` | 79 |
+| A successful `setPaused(bool,string)` was called by the owners' account, or by the watcher with a nonzero `paused` word | `Gate.setPaused_requires_safe_or_watcher` | `Gate/Guards.lean:450` | 41 |
+| A successful `setPaused(false, …)` was called by the owners' account | `Gate.unpause_requires_safe` | `Gate/Guards.lean:468` | 51 |
+| A successful `veto(uint256,string)` was called by the owners' account or the watcher | `Gate.veto_requires_safe_or_watcher` | `Gate/Guards.lean:483` | 61 |
+| A successful `setWatcher(address)` was called by the owners' account | `Gate.setWatcher_requires_safe` | `Gate/Guards.lean:499` | 70 |
+| Every `SSTORE` a gate frame executes writes slot 0, in a `setWatcher` call by the owners' account | `Gate.storage_writes` | `Gate/Writes.lean:33` | 79 |
 | The certificate checks against the 1,480 deployed bytes | `Gate.cert_check` | `Gate/Check.lean:87` | 35 |
 | Its jump destinations check against the deployed bytes | `Gate.jumps_ok` | `Gate/Jumps.lean:10` | 38 |
 

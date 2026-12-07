@@ -176,7 +176,7 @@ Statement mutants S84 to S100 (`python3 -I controls/statement-mutants.py 84 100`
 
 Bytecode mutants for the by-record proofs, both from `work/blanc`: `controls/log-answer-constant-mutant.sh` (board byte 0x1307, the constant `rule` compares the answer word with, 0x01 to 0x02) and `controls/log-appeal-answer-mutant.sh` (byte 0xebe, the same constant in `ruleAppeal`). Each mutant still yields a checked certificate, and the earlier ruling proofs, the ruling check and its memory walk still hold on it; the by-record proof fails (`RulePaysLog.lean:278`, `AppealLog.lean:360`).
 
-`forge test` in `tests/` (Foundry 1.8.1, solc 0.8.24): 4 of 4 pass. The deployed gate bytes refuse an unpause by a stranger and by the watcher and accept it from the Safe; the mutant accepts it from a stranger.
+`forge test` in `tests/` (Foundry 1.8.1, solc 0.8.24): 4 of 4 pass. The deployed gate bytes refuse an unpause by a stranger and by the watcher and accept it from the owners' account; the mutant accepts it from a stranger.
 
 ## The source and the seats
 
