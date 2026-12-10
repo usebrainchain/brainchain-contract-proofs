@@ -17,6 +17,7 @@
 #   set-3.7.0/onchain/*.hex       the mainnet runtimes
 #   set-3.7.0/set.sh              chain 274663, the mainnet addresses, sizes and hashes
 #   set-3.7.0/lean/Claims.lean    pinned immutables (the owners' account, the DecisionLog, the token, staking)
+#   set-3.7.0/kits, controls      the same values in the kits' statements and the statement mutants
 #   $WORK/blanc                   the lifter's inputs and registry rows, the regenerated certificates, and the
 #                                 immutables in Blanc/Lift/BrainChain/V370, committed as one new patch
 #   lean/patches/                 that patch, and check.sh's PROOF_HEAD
@@ -148,6 +149,7 @@ values = json.load(open(f"{tmp}/map.json"))["values"]
 generated = re.compile(r"/(Cert|Check|CheckTries|CheckPart\d|Jumps|Ann|Check\d)\.lean$")
 files = [p for p in pathlib.Path(src, "Blanc/Lift/BrainChain/V370").rglob("*.lean") if not generated.search(str(p))]
 files.append(pathlib.Path(setdir, "lean/Claims.lean"))
+files += sorted(pathlib.Path(setdir, "kits").glob("*/Challenge.lean"))
 total = {}
 for p in files:
     s = p.read_text()
@@ -163,8 +165,14 @@ for p in files:
         s = pat.sub(repl, s)
         total[old] = total.get(old, 0) + n
     p.write_text(s)
+mut = pathlib.Path(setdir, "controls/statement-mutants.py")
+m = mut.read_text()
 for old, new in values:
-    print(f"  {old} -> {new}: {total[old]} places in the proofs and pins")
+    total[old] += m.count(f'"{old}"')
+    m = m.replace(f'"{old}"', f'"{new}"')
+mut.write_text(m)
+for old, new in values:
+    print(f"  {old} -> {new}: {total[old]} places in the proofs, pins, kit statements and statement mutants")
 PY
 
 # One patch on top of PROOF_HEAD; committing as its author at its date rebuilds it hash for hash.
