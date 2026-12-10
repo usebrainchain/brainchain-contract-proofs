@@ -8,6 +8,10 @@ The proofs are built on [Blanc](https://github.com/skbaek/blanc) by skbaek, whic
 ./check.sh
 ```
 
+## Contract set 3.7.0
+
+The next contract set has its own proofs in [`set-3.7.0/`](set-3.7.0/README.md): every theorem below holds again, with the same statement, for the set's GuardianGate, TaskBoard and DecisionExecutor, and three more for its DecisionLog. They are checked against the set's BrainChain testnet deployment until it is live on mainnet, and against the mainnet bytes before it goes live there. `SET=3.7.0 ./check.sh` runs them; the claims and the recorded run are in `set-3.7.0/CLAIMS.md` and `set-3.7.0/VERIFIED.md`. This page and the files at the top level are about set 3.6.0.
+
 ## The contracts
 
 All three contracts belong to BrainChain release 3.6.0 on BrainChain mainnet (chain 274663, RPC `https://rpc.usebrainchain.com`). None is a proxy.
@@ -115,7 +119,7 @@ Not proved: that the record the DecisionLog returns names this task as its subje
 
 ## Running the check
 
-`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `63a8b91`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
+`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `ee54937`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
 
 `VERIFIED.md` records a run: 4 min 53 s on 8 cores with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
 
@@ -138,7 +142,7 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 | Path | Contents |
 |---|---|
 | `check.sh` | the one-command check |
-| `lean/patches/` | six commits on top of Blanc `bdb2984`, as `git format-patch` output |
+| `lean/patches/` | twenty-four commits on top of Blanc `bdb2984` (0001 to 0019 for set 3.6.0, 0020 to 0024 for set 3.7.0), as `git format-patch` output |
 | `lean/Claims.lean` | the exact statements, pinned |
 | `lean/Axioms.lean` | `#print axioms` for every headline theorem |
 | `lean/CodeHex.lean` | prints the certified bytes |
@@ -159,4 +163,4 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 
 ## Why patches on Blanc
 
-The Lean work is six commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `63a8b91ff4956cdd9b47d31520e351b7c9f67eb2` hash for hash, and `check.sh` stops if it does not.
+The Lean work is twenty-four commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `ee54937f05c3fd12e0fcdac2e92c0cca128f5518` hash for hash, and `check.sh` stops if it does not.
