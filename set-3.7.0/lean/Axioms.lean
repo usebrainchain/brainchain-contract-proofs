@@ -1,0 +1,80 @@
+import Blanc.Lift.BrainChain.V370.Gate.Writes
+import Blanc.Lift.BrainChain.V370.Board.Writes
+import Blanc.Lift.BrainChain.V370.Executor.Marks
+import Blanc.Lift.BrainChain.V370.Board.Transfer
+import Blanc.Lift.BrainChain.V370.Board.Finalize
+import Blanc.Lift.BrainChain.V370.Board.PaySettle
+import Blanc.Lift.BrainChain.V370.Board.FinalizePay
+import Blanc.Lift.BrainChain.V370.Board.FinalizeRuled
+import Blanc.Lift.BrainChain.V370.Board.FinalizeAppealed
+import Blanc.Lift.BrainChain.V370.Board.FinalizeAll
+import Blanc.Lift.BrainChain.V370.Board.Ruling
+import Blanc.Lift.BrainChain.V370.Board.RuleWalk
+import Blanc.Lift.BrainChain.V370.Board.RulePays
+import Blanc.Lift.BrainChain.V370.Board.AppealWalk
+import Blanc.Lift.BrainChain.V370.Board.AppealPays
+import Blanc.Lift.BrainChain.V370.Board.RulingLog
+import Blanc.Lift.BrainChain.V370.Board.RulePaysLog
+import Blanc.Lift.BrainChain.V370.Board.AppealLog
+import Blanc.Lift.BrainChain.Log.Writes
+
+/-!
+# Axioms behind every headline theorem
+
+`check.sh` runs this file and fails unless every line printed below names only `propext`,
+`Classical.choice` and `Quot.sound`. A `sorry` anywhere in a proof shows up here as `sorryAx`, and
+`native_decide` as `Lean.ofReduceBool`.
+-/
+
+-- GuardianGate: the certificate, then the theorems.
+#print axioms Blanc.Lift.BrainChain.V370.Gate.cert_check
+#print axioms Blanc.Lift.BrainChain.V370.Gate.jumps_ok
+#print axioms Blanc.Lift.BrainChain.V370.Gate.setPaused_requires_safe_or_watcher
+#print axioms Blanc.Lift.BrainChain.V370.Gate.unpause_requires_safe
+#print axioms Blanc.Lift.BrainChain.V370.Gate.veto_requires_safe_or_watcher
+#print axioms Blanc.Lift.BrainChain.V370.Gate.setWatcher_requires_safe
+#print axioms Blanc.Lift.BrainChain.V370.Gate.storage_writes
+
+-- TaskBoard.
+#print axioms Blanc.Lift.BrainChain.V370.Board.cert_check
+#print axioms Blanc.Lift.BrainChain.V370.Board.jumps_ok
+#print axioms Blanc.Lift.BrainChain.V370.Board.setPaused_requires_guardian_or_owner
+#print axioms Blanc.Lift.BrainChain.V370.Board.setGuardian_requires_owner
+#print axioms Blanc.Lift.BrainChain.V370.Board.setOwner_requires_owner
+#print axioms Blanc.Lift.BrainChain.V370.Board.pausedWord_writes
+
+-- DecisionExecutor.
+#print axioms Blanc.Lift.BrainChain.V370.Executor.cert_check
+#print axioms Blanc.Lift.BrainChain.V370.Executor.jumps_ok
+#print axioms Blanc.Lift.BrainChain.V370.Executor.veto_requires_guardian
+#print axioms Blanc.Lift.BrainChain.V370.Executor.clearVeto_requires_admin
+#print axioms Blanc.Lift.BrainChain.V370.Executor.setGuardian_requires_admin
+#print axioms Blanc.Lift.BrainChain.V370.Executor.execute_requires_open_change
+#print axioms Blanc.Lift.BrainChain.V370.Executor.execute_marks_before_call
+
+-- TaskBoard payments.
+#print axioms Blanc.Lift.BrainChain.V370.Board.safeTransfer_call
+#print axioms Blanc.Lift.BrainChain.V370.Board.settle_refund
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_refunds_poster
+#print axioms Blanc.Lift.BrainChain.V370.Board.safeTransfer_returned
+#print axioms Blanc.Lift.BrainChain.V370.Board.settle_pay
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_pays_graded
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_pays_disputed
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_pays_ruled
+#print axioms Blanc.Lift.BrainChain.V370.Board.bond114_call
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_pays_appealed
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_no_call_status6
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_no_call_status7
+#print axioms Blanc.Lift.BrainChain.V370.Board.finalize_pays_on_acceptance
+#print axioms Blanc.Lift.BrainChain.V370.Board.req148_returned
+#print axioms Blanc.Lift.BrainChain.V370.Board.req148_inside
+#print axioms Blanc.Lift.BrainChain.V370.Board.bond114_gen_call
+#print axioms Blanc.Lift.BrainChain.V370.Board.bond114_gen_returned
+#print axioms Blanc.Lift.BrainChain.V370.Board.rule_pays_on_ruling
+#print axioms Blanc.Lift.BrainChain.V370.Board.ruleAppeal_pays_on_ruling
+#print axioms Blanc.Lift.BrainChain.V370.Board.req148F_returned
+#print axioms Blanc.Lift.BrainChain.V370.Board.rule_pays_on_ruling_by_log
+#print axioms Blanc.Lift.BrainChain.V370.Board.ruleAppeal_pays_on_ruling_by_log
+#print axioms Blanc.Lift.BrainChain.Log.record_requires_fresh_attestation
+#print axioms Blanc.Lift.BrainChain.Log.setMaxAttestationAge_requires_owner_in_bounds
+#print axioms Blanc.Lift.BrainChain.Log.freshWord_writes
