@@ -24,7 +24,7 @@ The gate fixes the owners' account (`0x8d4b5d7e287ddf83c440a19b2dd6037f58723660`
 
 ## What is proved
 
-Every theorem below is about the bytes in the table, for any caller, calldata and starting storage, under the premises the repository's README lists for set 3.6.0 (a call frame that starts at the first instruction with an empty stack and memory, on a fork the model covers). `CLAIMS.md` gives each theorem's file and the line of `lean/Claims.lean` that pins its exact statement.
+Every theorem below is about the bytes in the table, for any caller, calldata and starting storage, under the premises the repository's README lists for set 3.6.0 (a call frame that starts at the first instruction with an empty stack and memory, on a fork the model covers). Some add premises that two storage slots computed with Keccak-256 differ, or that a call's return data is shorter than 2^200 bytes. `CLAIMS.md` gives each theorem's premises, its file and the line of `lean/Claims.lean` that pins its exact statement.
 
 ### Carried over from set 3.6.0
 

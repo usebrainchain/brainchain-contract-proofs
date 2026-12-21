@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that a payout reads its payee
-# from the fee recipient's slot (the PUSH1 0x06 at 0x30d4 of the pay arm of _settle becomes 0x07).
+# from the fee recipient's slot (the PUSH1 0x06 at 0x3011 of the pay arm of _settle becomes 0x07).
 # The mutant still yields a checked certificate; the transfer helper's proof and its return lemma
 # still go through; the proof of the payee transfer, run unchanged against it, must fail. Run from
 # the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
@@ -12,8 +12,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0x30d3] == 0x5b and code[0x30d4] == 0x60 and code[0x30d5] == 0x06
-code[0x30d5] = 0x07
+assert code[0x3010] == 0x5b and code[0x3011] == 0x60 and code[0x3012] == 0x06
+code[0x3012] = 0x07
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

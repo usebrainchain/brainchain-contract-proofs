@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that a refund reads its
-# recipient from another stack item (the DUP4 at 0x318b of the refund arm of _settle becomes DUP3).
+# recipient from another stack item (the DUP4 at 0x30c8 of the refund arm of _settle becomes DUP3).
 # The mutant still yields a checked certificate and the transfer helper's proof still goes through;
 # the proof of the settlement, run unchanged against it, must fail. Run from the patched Blanc tree
-# (work/blanc after ./check.sh).
+# (work/blanc after SET=3.7.0 ./check.sh).
 set -euo pipefail
 DIR=Blanc/Lift/BrainChain/V370/BoardMut
 tmp=$(mktemp -d)
@@ -12,8 +12,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0x318a] == 0x5b and code[0x318b] == 0x83 and code[0x318c] == 0x54
-code[0x318b] = 0x82
+assert code[0x30c7] == 0x5b and code[0x30c8] == 0x83 and code[0x30c9] == 0x54
+code[0x30c8] = 0x82
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

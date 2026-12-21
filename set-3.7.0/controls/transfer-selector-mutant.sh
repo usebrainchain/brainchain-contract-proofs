@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Bytecode mutant: the task board's runtime with one byte changed so that the safe-transfer helper
-# encodes a different function selector (the PUSH4 0xa9059cbb at 0x3ae5 pushes 0xa8059cbb). The
+# Bytecode mutant: the task board's runtime with one byte changed so that the token transfer helper
+# encodes a different function selector (the PUSH4 0xa9059cbb at 0x4388 pushes 0xa8059cbb). The
 # mutant still yields a checked certificate; the proof of safeTransfer_call, run unchanged against
 # it, must fail. Run from the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
 set -euo pipefail
@@ -11,8 +11,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0x3ae5] == 0x63 and code[0x3ae6] == 0xa9 and code[0x3ae7] == 0x05
-code[0x3ae6] = 0xa8
+assert code[0x4388] == 0x63 and code[0x4389] == 0xa9 and code[0x438a] == 0x05
+code[0x4389] = 0xa8
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

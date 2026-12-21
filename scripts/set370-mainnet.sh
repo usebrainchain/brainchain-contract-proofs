@@ -21,6 +21,10 @@
 #   $WORK/blanc                   the lifter's inputs and registry rows, the regenerated certificates, and the
 #                                 immutables in Blanc/Lift/BrainChain/V370, committed as one new patch
 #   lean/patches/                 that patch, and check.sh's PROOF_HEAD
+# The WorkerStaking is not moved: on mainnet the set keeps the staking contract already deployed there,
+# an older build, which is lifted and proved on its own (set-3.7.0/README.md, "Mainnet", step 2); until
+# then this script leaves set.sh without a staking row: check.sh does not compare the staking bytes
+# with mainnet, and the staking theorems speak of the testnet contract only.
 # Then run, from a fresh work directory: SET=3.7.0 WORK=<new dir> ./check.sh, the controls and the kits
 # (set-3.7.0/README.md, "Mainnet").
 #
@@ -71,11 +75,11 @@ setdir, tmp, block = sys.argv[1], sys.argv[2], int(sys.argv[3], 16)
 addrs = dict(zip(["gate", "board", "executor", "log"], sys.argv[4:]))
 # The testnet immutables, by contract (the log has none).
 IMM = {
-    "gate": ["8d4b5d7e287ddf83c440a19b2dd6037f58723660", "3927a2df39a0704573d1c00d0c11e3f77fff93ec",
-             "a8422146bb0a66669f43e19460b793a1d375ad8e"],
-    "board": ["c4ec72794bf3ce9ba1de4b38085464c2eb0cdcf2", "38143da17afae4c994427744315348c904913b86",
-              "502902f95f0cf00d5c3f1cf947704fe696294485", "4405c0e7494bc45199a4b7f86beb970d75984e3a"],
-    "executor": ["38143da17afae4c994427744315348c904913b86", "c4ec72794bf3ce9ba1de4b38085464c2eb0cdcf2"],
+    "gate": ["8d4b5d7e287ddf83c440a19b2dd6037f58723660", "d20f72a752fbdb136111e5c443e0ed4f94471b49",
+             "fb8eeb3659083c65f465bc0b374135fe84f39cb0"],
+    "board": ["c4ec72794bf3ce9ba1de4b38085464c2eb0cdcf2", "e6af592bd28ef095e5ba16af09efa03f7c5dee05",
+              "f9c01ea26d1a6b993df7692f7fafb1f51fe3acb8", "b770d0dcaf48e463e37aa04651e82b9a442ea7f1"],
+    "executor": ["e6af592bd28ef095e5ba16af09efa03f7c5dee05", "c4ec72794bf3ce9ba1de4b38085464c2eb0cdcf2"],
     "log": [],
 }
 values, rows = {}, []

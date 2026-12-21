@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that the appeal bond is paid to
-# the address in another word of the appeal record (the PUSH1 0x01 at 0x330a, the first instruction
+# the address in another word of the appeal record (the PUSH1 0x01 at 0x323c, the first instruction
 # of the bond payout, becomes 0x03). The mutant still yields a checked certificate and every
 # settlement walk up to the ruled one still goes through; the proof of the bond payout, run unchanged
 # against it, must fail. Run from the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
@@ -12,8 +12,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0x3308] == 0x5b and code[0x3309] == 0x60 and code[0x330a] == 0x01
-code[0x330a] = 0x03
+assert code[0x323b] == 0x5b and code[0x323c] == 0x60 and code[0x323d] == 0x01
+code[0x323d] = 0x03
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

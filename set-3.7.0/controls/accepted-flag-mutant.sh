@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that a graded task's settlement
 # reads its accepted flag from byte 24 of the record's second word instead of byte 25 (the PUSH1 0x19
-# at 0x978 of finalize's graded arm becomes 0x18). The mutant still yields a checked certificate and
+# at 0xabc of finalize's graded arm becomes 0x18). The mutant still yields a checked certificate and
 # the settlement lemmas still go through; the proof of the graded and disputed walks, run unchanged
 # against it, must fail. Run from the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
 set -euo pipefail
@@ -12,8 +12,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0x978] == 0x60 and code[0x979] == 0x19 and code[0x97a] == 0x90
-code[0x979] = 0x18
+assert code[0xabc] == 0x60 and code[0xabd] == 0x19 and code[0xabe] == 0x90
+code[0xabd] = 0x18
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

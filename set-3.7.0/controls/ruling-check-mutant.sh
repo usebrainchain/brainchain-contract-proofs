@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that the ruling check allocates
-# 0xc1 bytes for the decision record instead of 0xc0 (the operand of the PUSH1 at 0x3404, first
+# 0xc1 bytes for the decision record instead of 0xc0 (the operand of the PUSH1 at 0x3890, first
 # instruction of the check's memory set-up, becomes 0xc1). The mutant still yields a checked
 # certificate and every settlement walk still goes through; the proof of the ruling check, run
 # unchanged against it, must fail. Run from the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
@@ -12,8 +12,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0x3403] == 0x51 and code[0x3404] == 0x60 and code[0x3405] == 0xc0
-code[0x3405] = 0xc1
+assert code[0x388f] == 0x51 and code[0x3890] == 0x60 and code[0x3891] == 0xc0
+code[0x3891] = 0xc1
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

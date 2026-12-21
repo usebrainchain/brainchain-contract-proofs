@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that a ruled task's settlement
-# reads the ruling flag of an appeal record from another byte (the PUSH1 0x90 at 0xb49 of the ruled arm
+# reads the ruling flag of an appeal record from another byte (the PUSH1 0x90 at 0xc8c of the ruled arm
 # of finalize becomes 0x88). The mutant still yields a checked certificate and the settlement lemmas
 # and the graded and disputed walks still go through; the proof of the ruled walk, run unchanged
 # against it, must fail. Run from the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
@@ -12,8 +12,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0xb48] == 0x60 and code[0xb49] == 0x90 and code[0xb4a] == 0x1b
-code[0xb49] = 0x88
+assert code[0xc8c] == 0x60 and code[0xc8d] == 0x90 and code[0xc8e] == 0x1b
+code[0xc8d] = 0x88
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

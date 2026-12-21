@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that an appealed task (status 9)
-# is refused by finalize's last status check (the SUB at 0xb77 becomes ADD, so the check is nonzero for
+# is refused by finalize's last status check (the SUB at 0xcbb becomes ADD, so the check is nonzero for
 # every status that reaches it). The mutant still yields a checked certificate and the settlement lemmas
 # and the walks of statuses 1 to 5 and 8 still go through; the proof of the appealed walk, run unchanged
 # against it, must fail, and with it the combining theorem. Run from the patched Blanc tree
-# (work/blanc after ./check.sh).
+# (work/blanc after SET=3.7.0 ./check.sh).
 set -euo pipefail
 DIR=Blanc/Lift/BrainChain/V370/BoardMut
 tmp=$(mktemp -d)
@@ -13,8 +13,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0xb76] == 0x5b and code[0xb77] == 0x03 and code[0xb78] == 0x61
-code[0xb77] = 0x01
+assert code[0xcba] == 0x5b and code[0xcbb] == 0x03 and code[0xcbc] == 0x61
+code[0xcbb] = 0x01
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))

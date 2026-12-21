@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the gate's runtime with one opcode changed so that setPaused's check always
-# passes (ISZERO at 0x239, the branch that decides "caller is the Safe, or the watcher pausing",
+# passes (ISZERO at 0x239, the branch that decides "caller is the owners' account, or the watcher pausing",
 # becomes NOT). The mutant still yields a checked certificate; the guard proofs, run unchanged
 # against it, must fail. Run from the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
 set -euo pipefail

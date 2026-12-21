@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bytecode mutant: the task board's runtime with one byte changed so that `rule` compares the
-# DecisionLog's answer word with 2 instead of 1 (the PUSH1 operand at 0x1456). The mutant still yields a
+# DecisionLog's answer word with 2 instead of 1 (the PUSH1 operand at 0x16c1). The mutant still yields a
 # checked certificate and every earlier walk, the old settlement proof included, still goes through
 # (they take any pushed constant); the proof that the flag follows the log's record, run unchanged
 # against it, must fail. Run from the patched Blanc tree (work/blanc after SET=3.7.0 ./check.sh).
@@ -12,8 +12,8 @@ python3 -I - "$tmp" <<'PY'
 import hashlib, json, sys
 tmp = sys.argv[1]
 code = bytearray(bytes.fromhex(open("scripts/lift/inputs/brainchain-370-board-runtime.hex").read().strip()))
-assert code[0x1455] == 0x60 and code[0x1456] == 0x01 and code[0x1457] == 0x14
-code[0x1456] = 0x02
+assert code[0x16c0] == 0x60 and code[0x16c1] == 0x01 and code[0x16c2] == 0x14
+code[0x16c1] = 0x02
 open(f"{tmp}/mutant.hex", "w").write(code.hex())
 reg = json.load(open("scripts/lift/certificates.json"))
 row = dict(next(r for r in reg["certificates"] if r["id"] == "brainchain-370-board"))
