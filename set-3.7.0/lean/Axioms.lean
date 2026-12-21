@@ -95,6 +95,8 @@ import Blanc.Lift.BrainChain.V370.Staking.Writes
 #print axioms Blanc.Lift.BrainChain.Log.record_requires_fresh_attestation
 #print axioms Blanc.Lift.BrainChain.Log.setMaxAttestationAge_requires_owner_in_bounds
 #print axioms Blanc.Lift.BrainChain.Log.freshWord_writes
+#print axioms Blanc.Lift.BrainChain.Log.cert_check
+#print axioms Blanc.Lift.BrainChain.Log.jumps_ok
 #print axioms Blanc.Lift.BrainChain.V370.Staking.cert_check
 #print axioms Blanc.Lift.BrainChain.V370.Staking.jumps_ok
 #print axioms Blanc.Lift.BrainChain.V370.Staking.setSlasher_requires_owner

@@ -429,6 +429,22 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
       96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 201 :=
   safeTransfer_returned project fork hrep reads wf ptr lo hi run
 
+-- BrainChain: Board.settle_refund
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {T : Conf} {S : List B256}
+    (fork : CoveredFork sevm.benvStat.fork) {a0 base id ρ p : B256} {K : List SFunc} {E : List Nat}
+    (hE : ExecFreeSet cert.prog E = true)
+    (hL : ∀ k ∈ [170, 218, 199, 6, 40], k ∈ E)
+    (hK : ∀ s ∈ K, s.execFreeIn E = true)
+    (inv : PtrInv M p) (lo : 96 ≤ p.toNat) (hp : p.toNat < 2 ^ 160)
+    (run : Reach P cert.prog sevm ⟨St b (a0 :: 0 :: base :: id :: ρ :: S) M G, t_2e60_c136, K⟩ T)
+    (hT : AtExec T) :
+    (∃ f, T.f = .next (.exec .call) f) → ReleaseCall T.d ∨
+      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget base)
+        (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1])) :=
+  settle_refund project fork hE hL hK inv lo hp run hT
+
 -- BrainChain: Board.settle_pay
 example {P : Sevm → Devm → Ninst → Devm → Prop}
     (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')

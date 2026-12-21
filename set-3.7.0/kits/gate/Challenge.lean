@@ -49,4 +49,8 @@ theorem storage_writes {root node : Exec.Deriv} (pc : root.pc = 0)
     {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write) :
     write.key = 0 ∧ Sevm.selector root.sevm = setWatcherSelector ∧ root.sevm.caller = safe := sorry
 
+theorem cert_check : Cert.check code cert = true := sorry
+
+theorem jumps_ok : Cert.jumpsOk code cert = true := sorry
+
 end BrainChainKit.Gate

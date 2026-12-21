@@ -65,4 +65,8 @@ theorem frame_writes {root node : Exec.Deriv} (pc : root.pc = 0)
       Sevm.selector root.sevm = releaseSelector ∨ Sevm.selector root.sevm = slashSelector) :
     OtherSlot write.key := sorry
 
+theorem cert_check : Cert.check code cert = true := sorry
+
+theorem jumps_ok : Cert.jumpsOk code cert = true := sorry
+
 end BrainChainKit.Staking

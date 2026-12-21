@@ -41,4 +41,8 @@ theorem freshWord_writes {root node : Exec.Deriv} (pc : root.pc = 0)
       Sevm.selector root.sevm = attestBrainSelector ∨ Sevm.selector root.sevm = recordSelector ∨
       HashSlot root.sevm 12 := sorry
 
+theorem cert_check : Cert.check code cert = true := sorry
+
+theorem jumps_ok : Cert.jumpsOk code cert = true := sorry
+
 end BrainChainKit.Log

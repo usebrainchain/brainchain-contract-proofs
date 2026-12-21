@@ -61,4 +61,8 @@ theorem execute_marks_before_calls {R N : Exec.Deriv}
       N.devm.getStorVal R.sevm.currentTarget (changeSlot (Sevm.argWord R.sevm 0) + 2) =
         markExecuted (flagsWord R.sevm R.devm (Sevm.argWord R.sevm 0)) := sorry
 
+theorem cert_check : Cert.check code cert = true := sorry
+
+theorem jumps_ok : Cert.jumpsOk code cert = true := sorry
+
 end BrainChainKit.Executor

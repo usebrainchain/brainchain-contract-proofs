@@ -10,7 +10,7 @@ SET=3.7.0 ./check.sh
 
 ## The contracts
 
-BrainChain testnet (chain 274630, RPC `https://rpc.testnet.usebrainchain.com`), deployed in blocks 10444 to 10469. None is a proxy. The board's verdict signer is `0xf4Dce863d7E45F14b554d4C393F04a8b02793f6A`, a value in its storage that only the admin sets; the theorems speak of the stored value, so they hold for any signer the admin names.
+BrainChain testnet (chain 274630, RPC `https://rpc.testnet.usebrainchain.com`), deployed in blocks 10444 to 10469. None is a proxy. The board's verdict signer is `0xf4Dce863d7E45F14b554d4C393F04a8b02793f6A`, a value in its storage that the admin sets; the theorems speak of the stored value, so they hold for any signer the admin names.
 
 | Contract | Address | Runtime | SHA-256 |
 |---|---|---|---|
@@ -36,7 +36,7 @@ Every theorem below is about the bytes in the table, for any caller, calldata an
 - **The payment rule:** `finalize` refunds the poster of an open, hired or submitted task; it pays the account that delivered only when the stored grade or ruling accepts the work, and otherwise refunds the poster; `rule` and `ruleAppeal` pay exactly as the DecisionLog's record of the ruling says (`finalize_refunds_poster`, `finalize_pays_on_acceptance`, `rule_pays_on_ruling_by_log`, `ruleAppeal_pays_on_ruling_by_log`, and the 18 supporting theorems listed in `CLAIMS.md`).
 - The certificate and jump checks of the gate, board and executor (`cert_check`, `jumps_ok`).
 
-The board's settlement changed under these proofs: it now releases a worker's stake when the task records that the stake is held, where 3.6.0 asked the staking contract whether the task's model was a staked worker. The settlement makes one external call fewer, and the payment statements are unchanged. A ruling that pays now passes the verdict check first, which reads two words of the task and either reverts or goes on.
+The board's settlement changed under these proofs: it now releases a worker's stake when the task records that the stake is held, where 3.6.0 asked the staking contract whether the task's model was a staked worker. The settlement makes one external call fewer, and the payment statements are unchanged. A ruling that pays now passes the verdict check first; `rule_pays_only_verified` and `ruleAppeal_pays_only_verified` (below) state what that check guarantees.
 
 ### Retired, with their replacements
 
@@ -55,7 +55,6 @@ Two 3.6.0 statements are false on the new bytes, because the functions they desc
 - `proveVerdict_requires_signer` and `gradeWithVerdict_requires_signer`: the shorter forms, without the digest.
 - `grade_accepts_only_verified`: a successful `grade` that leaves a rule-graded task accepted found its verdict already proven. `finalize` pays the worker only on an accepted task (`finalize_pays_on_acceptance`).
 - `rule_pays_only_verified` and `ruleAppeal_pays_only_verified`: when a ruling or an appeal ruling pays the worker of a rule-graded task, its verdict was proven before the call began. Each keeps the payment statement of `rule_pays_on_ruling` or `ruleAppeal_pays_on_ruling` and adds this condition.
-
 - `setVerdictSigner_requires_admin`: a successful `setVerdictSigner` was called by the account the DecisionLog's `owner()` answered with, the timelock that also names the brain key. The brain cannot choose the key that checks it.
 - `verdictSignerWord_writes`: the verdict signer's slot is written only by `setVerdictSigner`, `post` or `postRuleGraded` (posting writes a task record at a slot the analysis leaves open), or at a Keccak-256 slot a call computed as that slot.
 
@@ -80,7 +79,7 @@ What 3.6.0 leaves open stays open: who holds each seat on chain (read with `scri
 - That only `proveVerdict` and `gradeWithVerdict` set a task's verified flag. The theorems show that a pass is checked whenever those two calls succeed and that grading and rulings read the flag before paying; they do not exclude another call writing it.
 - When a worker id is not an account address, which worker the signed verdict names. The board then asks the model registry for the worker's account, and the theorems leave that answer open.
 - That the four constants of the digest (the verdict and domain type hashes, the name and the version hash) are the Keccak-256 hashes of their strings. Anyone can recompute them; the theorems use them as the bytes push them.
-- That an accepted grade stored in one transaction was preceded by a proven verdict in an earlier one. Each theorem is about one call frame; the chain of frames (prove, grade, then `finalize` pays on the stored grade) is not one theorem.
+- That the steps chain across transactions. Each theorem is about one call frame, so "a verdict was proven, the task was graded, then `finalize` paid" is three theorems, not one.
 - The DecisionLog: that the stored maximum age always stays within its bounds, the error a stale key gets, and that `record` never writes the freshness word.
 - The WorkerStaking: that the contract holds every stake it records. On mainnet, set 3.7.0 keeps the WorkerStaking already deployed there, whose bytes differ from this one; the staking theorems are about the testnet contract and are proved again on the mainnet bytes before they are claimed there.
 
