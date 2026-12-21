@@ -19,6 +19,8 @@ import Blanc.Lift.BrainChain.V370.Board.AppealLog
 import Blanc.Lift.BrainChain.Log.Writes
 import Blanc.Lift.BrainChain.V370.Board.Admin
 import Blanc.Lift.BrainChain.V370.Board.VerdictGrade
+import Blanc.Lift.BrainChain.V370.Board.VerdictWorker
+import Blanc.Lift.BrainChain.V370.Board.VerdictRule
 import Blanc.Lift.BrainChain.V370.Staking.Guards
 import Blanc.Lift.BrainChain.V370.Staking.Writes
 
@@ -51,6 +53,12 @@ import Blanc.Lift.BrainChain.V370.Staking.Writes
 #print axioms Blanc.Lift.BrainChain.V370.Board.proveVerdict_requires_signer
 #print axioms Blanc.Lift.BrainChain.V370.Board.gradeWithVerdict_requires_signer
 #print axioms Blanc.Lift.BrainChain.V370.Board.grade_accepts_only_verified
+#print axioms Blanc.Lift.BrainChain.V370.Board.proveVerdict_signed_accepting
+#print axioms Blanc.Lift.BrainChain.V370.Board.gradeWithVerdict_signed_accepting
+#print axioms Blanc.Lift.BrainChain.V370.Board.proveVerdict_signed_worker
+#print axioms Blanc.Lift.BrainChain.V370.Board.gradeWithVerdict_signed_worker
+#print axioms Blanc.Lift.BrainChain.V370.Board.rule_pays_only_verified
+#print axioms Blanc.Lift.BrainChain.V370.Board.ruleAppeal_pays_only_verified
 
 -- DecisionExecutor.
 #print axioms Blanc.Lift.BrainChain.V370.Executor.cert_check

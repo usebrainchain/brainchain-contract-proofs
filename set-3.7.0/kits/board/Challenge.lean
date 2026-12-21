@@ -1,6 +1,4 @@
-import Blanc.Lift.BrainChain.V370.Gate.Writes
 import Blanc.Lift.BrainChain.V370.Board.Writes
-import Blanc.Lift.BrainChain.V370.Executor.Marks
 import Blanc.Lift.BrainChain.V370.Board.Transfer
 import Blanc.Lift.BrainChain.V370.Board.Finalize
 import Blanc.Lift.BrainChain.V370.Board.PaySettle
@@ -15,11 +13,10 @@ import Blanc.Lift.BrainChain.V370.Board.AppealWalk
 import Blanc.Lift.BrainChain.V370.Board.AppealPays
 import Blanc.Lift.BrainChain.V370.Board.RulePaysLog
 import Blanc.Lift.BrainChain.V370.Board.AppealLog
-import Blanc.Lift.BrainChain.Log.Writes
 import Blanc.Lift.BrainChain.V370.Board.Admin
 import Blanc.Lift.BrainChain.V370.Board.VerdictGrade
-import Blanc.Lift.BrainChain.V370.Staking.Guards
-import Blanc.Lift.BrainChain.V370.Staking.Writes
+import Blanc.Lift.BrainChain.V370.Board.VerdictWorker
+import Blanc.Lift.BrainChain.V370.Board.VerdictRule
 
 /-!
 # TaskBoard of BrainChain contract set 3.7.0
@@ -270,5 +267,127 @@ theorem grade_accepts_only_verified {F : Exec.Deriv} {post : Devm}
       statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 →
       verifiedOf
         (F.devm.getStorVal F.sevm.currentTarget (recordSlot (Sevm.argWord F.sevm 0) + 11)) ≠ 0 := sorry
+
+theorem proveVerdict_signed_accepting {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = proveVerdictSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
+      d'.returnData.length < 2 ^ 200) :
+    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
+      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
+        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+        input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
+          (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
+          (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
+        (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
+        verdictSignerIn F.sevm F.devm ≠ 0 := sorry
+
+theorem gradeWithVerdict_signed_accepting {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
+      d'.returnData.length < 2 ^ 200)
+    (apart4 : recordSlot (Sevm.argWord F.sevm 0) + 4 ≠ 0)
+    (apart10 : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) :
+    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
+      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
+        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+        input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
+          (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
+          (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
+        (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
+        verdictSignerIn F.sevm F.devm ≠ 0 := sorry
+
+theorem proveVerdict_signed_worker {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = proveVerdictSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
+      d'.returnData.length < 2 ^ 200) :
+    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
+      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
+        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+        input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
+          (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
+          (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
+        (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
+        verdictSignerIn F.sevm F.devm ≠ 0 ∧
+        (workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) >>> 160 = 0 →
+          workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 →
+          worker = (workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0)).toAdr) := sorry
+
+theorem gradeWithVerdict_signed_worker {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
+      d'.returnData.length < 2 ^ 200)
+    (apart2 : recordSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0)
+    (apart4 : recordSlot (Sevm.argWord F.sevm 0) + 4 ≠ 0)
+    (apart10 : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) :
+    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
+      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
+        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+        input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
+          (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
+          (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
+        (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
+        verdictSignerIn F.sevm F.devm ≠ 0 ∧
+        (workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) >>> 160 = 0 →
+          workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 →
+          worker = (workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0)).toAdr) := sorry
+
+theorem rule_pays_only_verified {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = ruleSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (apart10 : recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0)
+    (apart11 : recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0)
+    (used10 : usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10)
+    (used11 : usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 11)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call → ∃ (d3 d4 : Devm) (pay : B256),
+      (pay = acceptedOf (d3.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∨ pay = 0 ∨ pay = 1) ∧
+      PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+      (pay ≠ 0 → statementHashWord R.sevm R.devm (Sevm.argWord R.sevm 0) ≠ 0 →
+        verifiedOf (R.devm.getStorVal R.sevm.currentTarget
+          (recordSlot (Sevm.argWord R.sevm 0) + 11)) ≠ 0) := sorry
+
+theorem ruleAppeal_pays_only_verified {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = ruleAppealSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (apart10 : recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0)
+    (apart11 : recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0)
+    (used10 : usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10)
+    (used11 : usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 11)
+    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+    x = .call →
+      (∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
+        (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
+      ∃ (d3 d4 : Devm) (pay : B256),
+        (pay = ruledOf (d3.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
+          pay = 0 ∨ pay = 1) ∧
+        PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+          (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+        (pay ≠ 0 → statementHashWord R.sevm R.devm (Sevm.argWord R.sevm 0) ≠ 0 →
+          verifiedOf (R.devm.getStorVal R.sevm.currentTarget
+            (recordSlot (Sevm.argWord R.sevm 0) + 11)) ≠ 0) := sorry
 
 end BrainChainKit.Board

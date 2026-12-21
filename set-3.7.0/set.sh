@@ -30,14 +30,14 @@ MODULES=(
   Blanc.Lift.BrainChain.Log.Check Blanc.Lift.BrainChain.Log.Jumps
   Blanc.Lift.BrainChain.LogWs.Ann Blanc.Lift.BrainChain.LogWs.Check0 Blanc.Lift.BrainChain.LogWs.Check1 Blanc.Lift.BrainChain.LogWs.Check2 Blanc.Lift.BrainChain.LogWs.Check3 Blanc.Lift.BrainChain.LogWs.Check
   Blanc.Lift.BrainChain.Walk Blanc.Lift.BrainChain.Query Blanc.Lift.BrainChain.ReachKit Blanc.Lift.BrainChain.ReachQuiet
-  Blanc.Lift.BrainChain.V370.Gate.Guards Blanc.Lift.BrainChain.V370.Gate.Writes Blanc.Lift.BrainChain.V370.Board.Guards Blanc.Lift.BrainChain.V370.Board.Writes Blanc.Lift.BrainChain.V370.Board.Admin Blanc.Lift.BrainChain.V370.Board.VerdictKit Blanc.Lift.BrainChain.V370.Board.Verdict Blanc.Lift.BrainChain.V370.Board.VerdictGrade
+  Blanc.Lift.BrainChain.V370.Gate.Guards Blanc.Lift.BrainChain.V370.Gate.Writes Blanc.Lift.BrainChain.V370.Board.Guards Blanc.Lift.BrainChain.V370.Board.Writes Blanc.Lift.BrainChain.V370.Board.Admin Blanc.Lift.BrainChain.V370.Board.VerdictKit Blanc.Lift.BrainChain.V370.Board.Verdict Blanc.Lift.BrainChain.V370.Board.VerdictGrade Blanc.Lift.BrainChain.V370.Board.VerdictDigest Blanc.Lift.BrainChain.V370.Board.VerdictWorker
   Blanc.Lift.BrainChain.V370.Executor.Guards Blanc.Lift.BrainChain.V370.Executor.Execute Blanc.Lift.BrainChain.V370.Executor.Marks
   Blanc.Lift.BrainChain.V370.Board.Transfer Blanc.Lift.BrainChain.V370.Board.Settle Blanc.Lift.BrainChain.V370.Board.Finalize Blanc.Lift.BrainChain.V370.Board.Pay Blanc.Lift.BrainChain.V370.Board.PaySettle
   Blanc.Lift.BrainChain.V370.Board.FinalizePay Blanc.Lift.BrainChain.V370.Board.FinalizeRuled Blanc.Lift.BrainChain.V370.Board.Bond Blanc.Lift.BrainChain.V370.Board.FinalizeAppealed
   Blanc.Lift.BrainChain.V370.Board.FinalizeSettled Blanc.Lift.BrainChain.V370.Board.FinalizeAll
   Blanc.Lift.BrainChain.V370.Board.Ruling Blanc.Lift.BrainChain.V370.Board.RuleWalk Blanc.Lift.BrainChain.V370.Board.RulePays Blanc.Lift.BrainChain.V370.Board.AppealWalk Blanc.Lift.BrainChain.V370.Board.AppealPays
   Blanc.Lift.BrainChain.V370.Board.MemFacts Blanc.Lift.BrainChain.V370.Board.MemStore Blanc.Lift.BrainChain.V370.Board.RecordDecode Blanc.Lift.BrainChain.V370.Board.MemLemmas
-  Blanc.Lift.BrainChain.V370.Board.TailLog Blanc.Lift.BrainChain.V370.Board.RulingLog Blanc.Lift.BrainChain.V370.Board.RulePaysLog Blanc.Lift.BrainChain.V370.Board.AppealLog
+  Blanc.Lift.BrainChain.V370.Board.TailLog Blanc.Lift.BrainChain.V370.Board.RulingLog Blanc.Lift.BrainChain.V370.Board.RulePaysLog Blanc.Lift.BrainChain.V370.Board.AppealLog Blanc.Lift.BrainChain.V370.Board.VerdictRule
   Blanc.Lift.BrainChain.Log.Guards Blanc.Lift.BrainChain.Log.Writes
   Blanc.Lift.BrainChain.V370.Staking.Cert Blanc.Lift.BrainChain.V370.Staking.CheckTries Blanc.Lift.BrainChain.V370.Staking.CheckPart0 Blanc.Lift.BrainChain.V370.Staking.CheckPart1 Blanc.Lift.BrainChain.V370.Staking.CheckPart2 Blanc.Lift.BrainChain.V370.Staking.CheckPart3
   Blanc.Lift.BrainChain.V370.Staking.Check Blanc.Lift.BrainChain.V370.Staking.Jumps

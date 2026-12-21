@@ -13,7 +13,7 @@ set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=6e841b5fd02a7f97767d4b25d54637c5569defbf
+PROOF_HEAD=ea0cea0c0ea83eb9b394b988c664f06a59b58c1e
 CHAIN_ID=0x430e7
 CHAIN_DEC=274663
 USER_RPC_URL=${RPC_URL:-}

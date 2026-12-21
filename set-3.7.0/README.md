@@ -47,11 +47,14 @@ Two 3.6.0 statements are false on the new bytes, because the functions they desc
 
 ### New in set 3.7.0
 
-**The verdict path (TaskBoard).**
+**The verdict path (TaskBoard).** A rule-graded task (one posted with a statement hash) pays only once the board's verdict signer has signed a pass for the delivered result.
 
-- `proveVerdict_requires_signer`: a successful `proveVerdict` ran on a rule-graded task (one whose statement hash is set), and the signature check asked the ECRECOVER precompile, which answered with the board's stored verdict signer. A zero signer never passes.
-- `gradeWithVerdict_requires_signer`: the same for `gradeWithVerdict`, which proves the verdict and applies the grade in one call.
-- `grade_accepts_only_verified`: a successful `grade` that leaves a rule-graded task accepted found its verdict already proven. `finalize` pays the worker only on an accepted task (`finalize_pays_on_acceptance`), so on the grading route a rule-graded task pays only after the verdict signer's signature has been checked.
+- `proveVerdict_signed_accepting`: a successful `proveVerdict` ran on a rule-graded task, and the ECRECOVER precompile answered with the board's stored verdict signer for the EIP-712 digest of an accepting verdict: this task, its stored result hash and statement hash, `accepted` set to true, under the board's own domain (its name, version "1", the chain and the board's address). A zero signer never passes.
+- `proveVerdict_signed_worker`: the same, and when the task's worker id is an account address, the worker inside the signed verdict is that account.
+- `gradeWithVerdict_signed_accepting` and `gradeWithVerdict_signed_worker`: the same two statements for `gradeWithVerdict`, which proves the verdict and applies the grade in one call.
+- `proveVerdict_requires_signer` and `gradeWithVerdict_requires_signer`: the shorter forms, without the digest.
+- `grade_accepts_only_verified`: a successful `grade` that leaves a rule-graded task accepted found its verdict already proven. `finalize` pays the worker only on an accepted task (`finalize_pays_on_acceptance`).
+- `rule_pays_only_verified` and `ruleAppeal_pays_only_verified`: when a ruling or an appeal ruling pays the worker of a rule-graded task, its verdict was proven before the call began. Each keeps the payment statement of `rule_pays_on_ruling` or `ruleAppeal_pays_on_ruling` and adds this condition.
 
 - `setVerdictSigner_requires_admin`: a successful `setVerdictSigner` was called by the account the DecisionLog's `owner()` answered with, the timelock that also names the brain key. The brain cannot choose the key that checks it.
 - `verdictSignerWord_writes`: the verdict signer's slot is written only by `setVerdictSigner`, `post` or `postRuleGraded` (posting writes a task record at a slot the analysis leaves open), or at a Keccak-256 slot a call computed as that slot.
@@ -74,8 +77,9 @@ Two 3.6.0 statements are false on the new bytes, because the functions they desc
 
 What 3.6.0 leaves open stays open: who holds each seat on chain (read with `scripts/seats.sh` and `scripts/log-seats.sh`), histories across transactions, the board's balance as an invariant, and liveness. For the new rules in particular:
 
-- That the precompile's input is the digest of an accepting verdict for this task. The theorems fix who answered and that the answer is the stored signer; the source computes the digest with `accepted` set to true, and the theorems do not yet follow that computation into the input.
-- That only `proveVerdict` and `gradeWithVerdict` set a task's verified flag, and that `rule` and `ruleAppeal` pay a rule-graded task only once its verdict is proven. The bytes run that check before a ruling pays; the payment theorems follow the run past it without stating it.
+- That only `proveVerdict` and `gradeWithVerdict` set a task's verified flag. The theorems show that a pass is checked whenever those two calls succeed and that grading and rulings read the flag before paying; they do not exclude another call writing it.
+- When a worker id is not an account address, which worker the signed verdict names. The board then asks the model registry for the worker's account, and the theorems leave that answer open.
+- That the four constants of the digest (the verdict and domain type hashes, the name and the version hash) are the Keccak-256 hashes of their strings. Anyone can recompute them; the theorems use them as the bytes push them.
 - That an accepted grade stored in one transaction was preceded by a proven verdict in an earlier one. Each theorem is about one call frame; the chain of frames (prove, grade, then `finalize` pays on the stored grade) is not one theorem.
 - The DecisionLog: that the stored maximum age always stays within its bounds, the error a stale key gets, and that `record` never writes the freshness word.
 - The WorkerStaking: that the contract holds every stake it records. On mainnet, set 3.7.0 keeps the WorkerStaking already deployed there, whose bytes differ from this one; the staking theorems are about the testnet contract and are proved again on the mainnet bytes before they are claimed there.
