@@ -1,0 +1,134 @@
+{
+ "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:ac7a5feff65454cc9d99b3ac9300d9e3807754d7d671e153daaecb40198e7f9d), run on 21 December 2026 with RPC_URL=https://rpc.testnet.usebrainchain.com; local runs, so the verdicts are not signed",
+ "kit": "6e31225e77fb680b5dffe8b2ffa2e70ec8c790fb43b4f08d86f9040a4c2e3fe4",
+ "admission": {
+  "kit": "6e31225e77fb680b5dffe8b2ffa2e70ec8c790fb43b4f08d86f9040a4c2e3fe4",
+  "name": "brainchain-370-log",
+  "steps": {
+   "elan": 0.1,
+   "mathlib cache": 84.7,
+   "build": 219.8,
+   "challenge": 2.5,
+   "kernel replay": 80.6
+  },
+  "head": "ea0cea0c0ea83eb9b394b988c664f06a59b58c1e",
+  "tree": "484f8c3d9b613fb36de36eed527dcc1935a1ceea",
+  "lean": "v4.35.0",
+  "decls": [
+   "BrainChainKit.Log.cert_check",
+   "BrainChainKit.Log.freshWord_writes",
+   "BrainChainKit.Log.jumps_ok",
+   "BrainChainKit.Log.record_requires_fresh_attestation",
+   "BrainChainKit.Log.setMaxAttestationAge_requires_owner_in_bounds"
+  ],
+  "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
+  "codeBytes": 6181,
+  "replayed": [
+   "Blanc.Lift.BrainChain.Log.Cert",
+   "Blanc.Lift.BrainChain.Log.Check",
+   "Blanc.Lift.BrainChain.Log.CheckPart0",
+   "Blanc.Lift.BrainChain.Log.CheckPart1",
+   "Blanc.Lift.BrainChain.Log.CheckPart2",
+   "Blanc.Lift.BrainChain.Log.CheckPart3",
+   "Blanc.Lift.BrainChain.Log.CheckTries",
+   "Blanc.Lift.BrainChain.Log.Guards",
+   "Blanc.Lift.BrainChain.Log.Jumps",
+   "Blanc.Lift.BrainChain.Log.Writes",
+   "Blanc.Lift.BrainChain.LogWs.Ann",
+   "Blanc.Lift.BrainChain.LogWs.Check",
+   "Blanc.Lift.BrainChain.LogWs.Check0",
+   "Blanc.Lift.BrainChain.LogWs.Check1",
+   "Blanc.Lift.BrainChain.LogWs.Check2",
+   "Blanc.Lift.BrainChain.LogWs.Check3",
+   "Blanc.Lift.BrainChain.Walk",
+   "BrainChainKit.Challenge"
+  ],
+  "seconds": 403.5
+ },
+ "chain": {
+  "chainId": 274630,
+  "readAt": 10699
+ },
+ "verdicts": [
+  {
+   "decl": "BrainChainKit.Log.cert_check",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.1,
+   "solution": "solutions/cert_check.lean",
+   "solutionSha256": "d721fac09f5ac442798e77f0015ebde9eba1666fe818ec7fee8be87e1f10e0c7",
+   "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Log.cert_check about the bytes with SHA-256 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
+  },
+  {
+   "decl": "BrainChainKit.Log.freshWord_writes",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.5,
+   "solution": "solutions/freshWord_writes.lean",
+   "solutionSha256": "f83016484dcbe73c184d405002adbef66b286ca172a39832f384f46461c33301",
+   "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Log.freshWord_writes about the bytes with SHA-256 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
+  },
+  {
+   "decl": "BrainChainKit.Log.jumps_ok",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.0,
+   "solution": "solutions/jumps_ok.lean",
+   "solutionSha256": "69bf6544cf37952081b671578a01cb5cd43443a3ceb84a4353db68a1c0f43728",
+   "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Log.jumps_ok about the bytes with SHA-256 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
+  },
+  {
+   "decl": "BrainChainKit.Log.record_requires_fresh_attestation",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.3,
+   "solution": "solutions/record_requires_fresh_attestation.lean",
+   "solutionSha256": "b8c133b394a75720f85a8549436f66c2ad92926d27aa6e88b8120a9693b53dd2",
+   "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Log.record_requires_fresh_attestation about the bytes with SHA-256 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
+  },
+  {
+   "decl": "BrainChainKit.Log.setMaxAttestationAge_requires_owner_in_bounds",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.3,
+   "solution": "solutions/setMaxAttestationAge_requires_owner_in_bounds.lean",
+   "solutionSha256": "526e812e11810b1ec21b89b8d0d69abe38ebeb084024346b6b7fce71cb4face6",
+   "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Log.setMaxAttestationAge_requires_owner_in_bounds about the bytes with SHA-256 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
+  }
+ ]
+}

@@ -1,0 +1,166 @@
+{
+ "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:ac7a5feff65454cc9d99b3ac9300d9e3807754d7d671e153daaecb40198e7f9d), run on 21 December 2026 with RPC_URL=https://rpc.testnet.usebrainchain.com; local runs, so the verdicts are not signed",
+ "kit": "345adba586bee647bb3f07ab502ad6c07db1cdadf570af41fa0c60dcf343ebf5",
+ "admission": {
+  "kit": "345adba586bee647bb3f07ab502ad6c07db1cdadf570af41fa0c60dcf343ebf5",
+  "name": "brainchain-370-executor",
+  "steps": {
+   "elan": 0.1,
+   "mathlib cache": 83.8,
+   "build": 230.8,
+   "challenge": 2.5,
+   "kernel replay": 45.8
+  },
+  "head": "ea0cea0c0ea83eb9b394b988c664f06a59b58c1e",
+  "tree": "484f8c3d9b613fb36de36eed527dcc1935a1ceea",
+  "lean": "v4.35.0",
+  "decls": [
+   "BrainChainKit.Executor.cert_check",
+   "BrainChainKit.Executor.clearVeto_requires_admin",
+   "BrainChainKit.Executor.execute_marks_before_calls",
+   "BrainChainKit.Executor.execute_requires_open_change",
+   "BrainChainKit.Executor.jumps_ok",
+   "BrainChainKit.Executor.setGuardian_requires_admin",
+   "BrainChainKit.Executor.veto_requires_guardian"
+  ],
+  "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+  "codeBytes": 10598,
+  "replayed": [
+   "Blanc.Lift.BrainChain.Query",
+   "Blanc.Lift.BrainChain.ReachKit",
+   "Blanc.Lift.BrainChain.ReachQuiet",
+   "Blanc.Lift.BrainChain.V370.Executor.Cert",
+   "Blanc.Lift.BrainChain.V370.Executor.Check",
+   "Blanc.Lift.BrainChain.V370.Executor.CheckPart0",
+   "Blanc.Lift.BrainChain.V370.Executor.CheckPart1",
+   "Blanc.Lift.BrainChain.V370.Executor.CheckPart2",
+   "Blanc.Lift.BrainChain.V370.Executor.CheckPart3",
+   "Blanc.Lift.BrainChain.V370.Executor.CheckTries",
+   "Blanc.Lift.BrainChain.V370.Executor.Execute",
+   "Blanc.Lift.BrainChain.V370.Executor.Guards",
+   "Blanc.Lift.BrainChain.V370.Executor.Jumps",
+   "Blanc.Lift.BrainChain.V370.Executor.Marks",
+   "Blanc.Lift.BrainChain.Walk",
+   "BrainChainKit.Challenge"
+  ],
+  "seconds": 379.4
+ },
+ "chain": {
+  "chainId": 274630,
+  "readAt": 10699
+ },
+ "verdicts": [
+  {
+   "decl": "BrainChainKit.Executor.cert_check",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.1,
+   "solution": "solutions/cert_check.lean",
+   "solutionSha256": "a189ee1c507918c46d9f97e63260d9ccab276ede3907223d56272538c36a78ed",
+   "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.cert_check about the bytes with SHA-256 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  },
+  {
+   "decl": "BrainChainKit.Executor.clearVeto_requires_admin",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.6,
+   "solution": "solutions/clearVeto_requires_admin.lean",
+   "solutionSha256": "dabfb7fabbba5531ef25104387c91585a700aab0a11ce17784a2eff21ddb5f3f",
+   "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.clearVeto_requires_admin about the bytes with SHA-256 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  },
+  {
+   "decl": "BrainChainKit.Executor.execute_marks_before_calls",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.5,
+   "solution": "solutions/execute_marks_before_calls.lean",
+   "solutionSha256": "f2d8e9761cf604f8123c1b229d612a86eb7b40f96c0220d4abfe991cd8ccf869",
+   "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.execute_marks_before_calls about the bytes with SHA-256 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  },
+  {
+   "decl": "BrainChainKit.Executor.execute_requires_open_change",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.4,
+   "solution": "solutions/execute_requires_open_change.lean",
+   "solutionSha256": "26ec2866ddaadfda612f773b82a5402608025538fcfd500a49782be354675544",
+   "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.execute_requires_open_change about the bytes with SHA-256 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  },
+  {
+   "decl": "BrainChainKit.Executor.jumps_ok",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.1,
+   "solution": "solutions/jumps_ok.lean",
+   "solutionSha256": "ab429d4b1860979dc35846b7c79ec146bad782118c9683f7f9b5e6aa91dfd238",
+   "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.jumps_ok about the bytes with SHA-256 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  },
+  {
+   "decl": "BrainChainKit.Executor.setGuardian_requires_admin",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.5,
+   "solution": "solutions/setGuardian_requires_admin.lean",
+   "solutionSha256": "f395fedde16842d0c8740bfa10b45f680f937ced66cf93eb3940c2572350ed0e",
+   "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.setGuardian_requires_admin about the bytes with SHA-256 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  },
+  {
+   "decl": "BrainChainKit.Executor.veto_requires_guardian",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.5,
+   "solution": "solutions/veto_requires_guardian.lean",
+   "solutionSha256": "31f401dbd5b8ee9621fb5c38b859267c3388058adb376deab6786e7ecb869d96",
+   "codeSha256": "6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Executor.veto_requires_guardian about the bytes with SHA-256 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  }
+ ]
+}
