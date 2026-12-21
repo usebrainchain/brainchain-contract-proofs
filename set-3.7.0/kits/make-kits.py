@@ -18,9 +18,11 @@ KITS = pathlib.Path(__file__).resolve().parent
 SET = KITS.parent
 ROOT = SET.parent
 CODE = {"gate": "Blanc.Lift.BrainChain.V370.Gate.code", "board": "Blanc.Lift.BrainChain.V370.Board.code",
-        "executor": "Blanc.Lift.BrainChain.V370.Executor.code", "log": "Blanc.Lift.BrainChain.Log.code"}
-REFERENCE = {"gate": "setPaused_requires_safe_or_watcher", "board": "pausedWord_writes",
-             "executor": "clearVeto_requires_admin", "log": "record_requires_fresh_attestation"}
+        "executor": "Blanc.Lift.BrainChain.V370.Executor.code", "log": "Blanc.Lift.BrainChain.Log.code",
+        "staking": "Blanc.Lift.BrainChain.V370.Staking.code"}
+REFERENCE = {"gate": "setPaused_requires_safe_or_watcher", "board": "setPaused_requires_guardian_or_owner",
+             "executor": "clearVeto_requires_admin", "log": "record_requires_fresh_attestation",
+             "staking": "setSlasher_requires_owner"}
 
 
 def main() -> None:
@@ -28,8 +30,9 @@ def main() -> None:
     setsh = (SET / "set.sh").read_text()
     chain = int(re.search(r"^CHAIN_DEC=(\d+)", setsh, re.M).group(1))
     rows = {r[0]: r[1] for r in (l.split() for l in re.findall(r'^  "([^"]+)"$', setsh, re.M))}
-    modules = [("Blanc.Lift.BrainChain.V370." if v == "V" else "Blanc.Lift.BrainChain.") + m
-               for v, m in re.findall(r"\$([VB])\.(\S+)", setsh)]
+    modules = re.search(r"^MODULES=\((.*?)^\)", setsh, re.M | re.S).group(1).split()
+    if not modules:
+        sys.exit("set.sh lists no modules")
     head = re.search(r"^PROOF_HEAD=(\w+)", (ROOT / "check.sh").read_text(), re.M).group(1)
     patches = []
     for p in sorted((ROOT / "lean/patches").glob("*.patch")):

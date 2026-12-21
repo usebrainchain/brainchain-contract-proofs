@@ -16,6 +16,10 @@ import Blanc.Lift.BrainChain.V370.Board.AppealPays
 import Blanc.Lift.BrainChain.V370.Board.RulePaysLog
 import Blanc.Lift.BrainChain.V370.Board.AppealLog
 import Blanc.Lift.BrainChain.Log.Writes
+import Blanc.Lift.BrainChain.V370.Board.Admin
+import Blanc.Lift.BrainChain.V370.Board.VerdictGrade
+import Blanc.Lift.BrainChain.V370.Staking.Guards
+import Blanc.Lift.BrainChain.V370.Staking.Writes
 
 /-!
 # The exact statements, pinned
@@ -170,15 +174,48 @@ example {F : Exec.Deriv} {post : Devm}
     F.sevm.caller = ownerIn F.sevm F.devm :=
   setOwner_requires_owner pc onCode stack memory selector success fork
 
--- BrainChain: Board.pausedWord_writes
+-- BrainChain: Board.postRuleGradedSelector
+example : postRuleGradedSelector = (0x0f50d637 : B256) := rfl
+
+-- BrainChain: Board.setVerdictSignerSelector
+example : setVerdictSignerSelector = (0xde759ce4 : B256) := rfl
+
+-- BrainChain: Board.pausedWord_writes_posts
 example {root node : Exec.Deriv} (pc : root.pc = 0)
     (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
     (chain : Exec.Deriv.ParentPrefix root node)
     {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write)
     (slot : write.key = 5) :
     Sevm.selector root.sevm = setPausedSelector ∨ Sevm.selector root.sevm = setGuardianSelector ∨
-      Sevm.selector root.sevm = postSelector ∨ HashSlot root.sevm 5 :=
-  pausedWord_writes pc onCode fork chain found slot
+      Sevm.selector root.sevm = postSelector ∨
+      Sevm.selector root.sevm = postRuleGradedSelector ∨ HashSlot root.sevm 5 :=
+  pausedWord_writes_posts pc onCode fork chain found slot
+
+-- BrainChain: Board.verdictSignerWord_writes
+example {root node : Exec.Deriv} (pc : root.pc = 0)
+    (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
+    (chain : Exec.Deriv.ParentPrefix root node)
+    {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write)
+    (slot : write.key = 15) :
+    Sevm.selector root.sevm = setVerdictSignerSelector ∨ Sevm.selector root.sevm = postSelector ∨
+      Sevm.selector root.sevm = postRuleGradedSelector ∨ HashSlot root.sevm 15 :=
+  verdictSignerWord_writes pc onCode fork chain found slot
+
+-- BrainChain: Board.decisions
+example : decisions = (0xe6af592bd28ef095e5ba16af09efa03f7c5dee05 : Adr) := rfl
+
+-- BrainChain: Board.ownerData
+example : ownerData = [0x8d, 0xa5, 0xcb, 0x5b] := rfl
+
+-- BrainChain: Board.setVerdictSigner_requires_admin
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = setVerdictSignerSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    ∃ out : Bytes, StaticAnswered F.sevm F.devm decisions ownerData out ∧ 32 ≤ out.length ∧
+      Bytes.toB256 (out.take 32) = F.sevm.caller.toB256 :=
+  setVerdictSigner_requires_admin pc onCode stack memory selector success fork
 
 end Blanc.Lift.BrainChain.V370.Board
 
@@ -188,7 +225,7 @@ namespace Blanc.Lift.BrainChain.V370.Executor
 open Jaune Blanc Blanc.Lift
 
 -- BrainChain: Executor.decisions
-example : decisions = (0x38143da17afae4c994427744315348c904913b86 : Adr) := rfl
+example : decisions = (0xe6af592bd28ef095e5ba16af09efa03f7c5dee05 : Adr) := rfl
 
 -- BrainChain: Executor.ownerData
 example : ownerData = [0x8d, 0xa5, 0xcb, 0x5b] := rfl
@@ -279,7 +316,7 @@ example {F : Exec.Deriv} {post : Devm}
 example (w : B256) :
     markExecuted w = 0x10000000000000000 ||| (~~~0xff0000000000000000 &&& w) := rfl
 
--- BrainChain: Executor.execute_marks_before_call
+-- BrainChain: Executor.execute_marks_before_calls
 example {R N : Exec.Deriv}
     (pc : R.pc = 0) (onCode : R.sevm.code = code)
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
@@ -288,10 +325,10 @@ example {R N : Exec.Deriv}
     (apart : changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
-    x = .call ∧
+    (x = .staticcall ∨ x = .call) ∧
       N.devm.getStorVal R.sevm.currentTarget (changeSlot (Sevm.argWord R.sevm 0) + 2) =
         markExecuted (flagsWord R.sevm R.devm (Sevm.argWord R.sevm 0)) :=
-  execute_marks_before_call pc onCode stack memory selector fork apart chain external
+  execute_marks_before_calls pc onCode stack memory selector fork apart chain external
 
 end Blanc.Lift.BrainChain.V370.Executor
 
@@ -323,7 +360,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     {S : List B256} {T : Conf}
     (reads : Mem.Reads M I) (wf : Mem.Wf M) (ptr : I.sliceD 64 32 0 = p.toBytes)
     (lo : 96 ≤ p.toNat) (hi : p.toNat + 0x200 < 2 ^ 256)
-    (run : Reach P cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_3ac1_c145, []⟩ T)
+    (run : Reach P cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_4364_c169, []⟩ T)
     (hT : AtExec T) :
     (∃ f, T.f = .next (.exec .call) f) ∧ T.d.state = b.state ∧
       TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v :=
@@ -333,7 +370,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
 example : mask128 = Bytes.toB256 [1] <<< (Bytes.toB256 [128]).toNat - Bytes.toB256 [1] := rfl
 
 -- BrainChain: Board.stakingTarget
-example : stakingTarget = addrMask &&& 0x4405c0e7494bc45199a4b7f86beb970d75984e3a := rfl
+example : stakingTarget = addrMask &&& 0xb770d0dcaf48e463e37aa04651e82b9a442ea7f1 := rfl
 
 -- BrainChain: Board.ReleaseCall
 example (d : Devm) :
@@ -384,7 +421,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
     (reads : Mem.Reads M I) (wf : Mem.Wf M) (ptr : I.sliceD 64 32 0 = p.toBytes)
     (lo : 96 ≤ p.toNat) (hi : p.toNat + 2 ^ 201 + 0x200 < 2 ^ 256)
-    (run : SFunc.RunP P cert.prog sevm (St b (v :: tw :: kw :: ρ :: S) M G) t_3ac1_c145
+    (run : SFunc.RunP P cert.prog sevm (St b (v :: tw :: kw :: ρ :: S) M G) t_4364_c169
       (.returned D)) :
     ∃ (d3 : Devm) (M' : Mem) (G' : Nat) (q : B256), D = St d3 S M' G' ∧ PtrInv M' q ∧
       96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 201 :=
@@ -399,10 +436,10 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
     {a0 pay base id ρ p : B256} {K : List SFunc} {E : List Nat}
     (hE : ExecFreeSet cert.prog E = true)
-    (hL : ∀ k ∈ [185, 169, 6, 34, 143, 144, 147, 57], k ∈ E)
+    (hL : ∀ k ∈ [218, 199, 6, 40, 167, 168, 171, 60], k ∈ E)
     (hK : ∀ s ∈ K, s.execFreeIn E = true)
     (inv : PtrInv M p) (lo : 96 ≤ p.toNat) (hp : p.toNat < 2 ^ 160) (hpay : pay ≠ 0)
-    (run : Reach P cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2f1e_c114, K⟩ T)
+    (run : Reach P cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2e60_c136, K⟩ T)
     (hT : AtExec T) :
     (∃ f, T.f = .next (.exec .call) f) → ReleaseCall T.d ∨ ∃ w : B256,
       TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget (base + Bytes.toB256 [7]))
@@ -502,7 +539,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf}
     (fork : CoveredFork sevm.benvStat.fork) {a base id ρ q : B256}
     (inv : PtrInv M q) (lo : 96 ≤ q.toNat) (hi : q.toNat + 0x200 < 2 ^ 256)
-    (run : Reach P cert.prog sevm ⟨St b (0 :: a :: base :: id :: ρ :: S) M G, t_3308_c121, []⟩ T)
+    (run : Reach P cert.prog sevm ⟨St b (0 :: a :: base :: id :: ρ :: S) M G, t_323b_c143, []⟩ T)
     (hT : AtExec T) :
     (∃ f, T.f = .next (.exec .call) f) →
       (∀ k, T.d.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k) ∧
@@ -616,7 +653,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
     {D : Devm} {x0 x1 x2 x3 ρ p : B256} (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
     (hp : p.toNat < 2 ^ 239)
-    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_33ff_c159
+    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_388b_c190
       (.returned D)) :
     ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q : B256), D = St d2 (r :: S) M' G' ∧
       PtrInv M' q ∧ 96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 203 :=
@@ -624,7 +661,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
 
 -- BrainChain: Board.req148_inside
 example {P : Sevm → Devm → Ninst → Devm → Prop} {sevm : Sevm} {d : Devm}
-    {T : Conf} (run : Reach P cert.prog sevm ⟨d, t_33ff_c159, []⟩ T) (hT : AtExec T) :
+    {T : Conf} (run : Reach P cert.prog sevm ⟨d, t_388b_c190, []⟩ T) (hT : AtExec T) :
     ∃ f, T.f = .next (.exec .staticcall) f :=
   req148_inside run hT
 
@@ -642,7 +679,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf}
     (fork : CoveredFork sevm.benvStat.fork) {x a base id ρ q : B256}
     (inv : PtrInv M q) (lo : 96 ≤ q.toNat) (hi : q.toNat + 0x200 < 2 ^ 256)
-    (run : Reach P cert.prog sevm ⟨St b (x :: a :: base :: id :: ρ :: S) M G, t_3308_c121, []⟩ T)
+    (run : Reach P cert.prog sevm ⟨St b (x :: a :: base :: id :: ρ :: S) M G, t_323b_c143, []⟩ T)
     (hT : AtExec T) :
     (∃ f, T.f = .next (.exec .call) f) →
       (∀ k, T.d.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k) ∧
@@ -657,7 +694,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     (hrep : ∀ {d d' : Devm}, P sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
     {x a base id ρ q : B256} {D : Devm}
     (inv : PtrInv M q) (lo : 96 ≤ q.toNat) (hi : q.toNat + 2 ^ 201 + 0x200 < 2 ^ 256)
-    (run : SFunc.RunP P cert.prog sevm (St b (x :: a :: base :: id :: ρ :: S) M G) t_3308_c121
+    (run : SFunc.RunP P cert.prog sevm (St b (x :: a :: base :: id :: ρ :: S) M G) t_323b_c143
       (.returned D)) :
     ∃ (d3 : Devm) (M' : Mem) (G' : Nat) (q' : B256), D = St d3 S M' G' ∧ PtrInv M' q' ∧
       96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 :=
@@ -707,8 +744,8 @@ example {R N : Exec.Deriv}
   ruleAppeal_pays_on_ruling pc onCode stack memory selector fork hrep hrepS chain external
 
 -- BrainChain: Board.decisionLogWord
-example : decisionLogWord = Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x38, 0x14, 0x3d, 0xa1,
-    0x7a, 0xfa, 0xe4, 0xc9, 0x94, 0x42, 0x77, 0x44, 0x31, 0x53, 0x48, 0xc9, 0x04, 0x91, 0x3b, 0x86] :=
+example : decisionLogWord = Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xe6, 0xaf, 0x59, 0x2b,
+    0xd2, 0x8e, 0xf0, 0x95, 0xe5, 0xba, 0x16, 0xaf, 0x09, 0xef, 0xa0, 0x3f, 0x7c, 0x5d, 0xee, 0x05] :=
   rfl
 
 -- BrainChain: Board.decisionLogAdr
@@ -742,7 +779,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     (hrepS : ∀ {d d' : Devm}, P sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
     {D : Devm} {x0 x1 x2 x3 ρ p : B256} (inv : PtrInv M p) (lo : 96 ≤ p.toNat)
     (hp : p.toNat < 2 ^ 239)
-    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_33ff_c159
+    (run : SFunc.RunP P cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_388b_c190
       (.returned D)) :
     ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (r q : B256) (out1 out2 : Bytes),
       D = St d2 (r :: S) M' G' ∧
@@ -825,6 +862,98 @@ example {R N : Exec.Deriv}
             PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
               (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) :=
   ruleAppeal_pays_on_ruling_by_log pc onCode stack memory selector fork hrep hrepS chain external
+
+
+end Blanc.Lift.BrainChain.V370.Board
+
+/-! The TaskBoard's verdict path (`Blanc.Lift.BrainChain.V370.Board`). -/
+
+namespace Blanc.Lift.BrainChain.V370.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
+
+-- BrainChain: Board.proveVerdictSelector
+example : proveVerdictSelector = (0x67d33ecc : B256) := rfl
+
+-- BrainChain: Board.gradeWithVerdictSelector
+example : gradeWithVerdictSelector = (0x271c20ca : B256) := rfl
+
+-- BrainChain: Board.gradeSelector
+example : gradeSelector = (0x5c2b4fcf : B256) := rfl
+
+-- BrainChain: Board.ecrecoverAdr
+example : ecrecoverAdr = (1 : Adr) := rfl
+
+-- BrainChain: Board.recordSlot
+example (id : B256) : recordSlot id = (id.toBytes ++ (11 : B256).toBytes).keccak := rfl
+
+-- BrainChain: Board.verdictSignerIn
+example (sevm : Sevm) (b : Devm) :
+    verdictSignerIn sevm b = (b.getStorVal sevm.currentTarget 15).toAdr := rfl
+
+-- BrainChain: Board.statementHashWord
+example (sevm : Sevm) (b : Devm) (id : B256) :
+    statementHashWord sevm b id = b.getStorVal sevm.currentTarget (recordSlot id + 10) := rfl
+
+-- BrainChain: Board.answerWord
+example (out : Bytes) : answerWord out = Bytes.toB256 (out.sliceD 0 32 0) := rfl
+
+-- BrainChain: Board.usedSlot
+example (dec : B256) : usedSlot dec = (dec.toBytes ++ (13 : B256).toBytes).keccak := rfl
+
+-- BrainChain: Board.verifiedOf
+example (w : B256) : verifiedOf w = 0xff &&& (w / 0x100) := rfl
+
+-- BrainChain: Board.acceptedByteOf
+example (w : B256) :
+    acceptedByteOf w = 0xff &&& (w / 0x100000000000000000000000000000000000000000000000000) := rfl
+
+-- BrainChain: Board.proveVerdict_requires_signer
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = proveVerdictSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
+      d'.returnData.length < 2 ^ 200) :
+    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
+      ∃ (b : Devm) (input out : Bytes), StaticAnswered F.sevm b ecrecoverAdr input out ∧
+        input.length = 128 ∧ (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
+        verdictSignerIn F.sevm F.devm ≠ 0 :=
+  proveVerdict_requires_signer pc onCode stack memory selector success fork hrepS
+
+-- BrainChain: Board.gradeWithVerdict_requires_signer
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
+      d'.returnData.length < 2 ^ 200)
+    (apart : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) :
+    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
+      ∃ (b : Devm) (input out : Bytes), StaticAnswered F.sevm b ecrecoverAdr input out ∧
+        input.length = 128 ∧ (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
+        verdictSignerIn F.sevm F.devm ≠ 0 :=
+  gradeWithVerdict_requires_signer pc onCode stack memory selector success fork hrepS apart
+
+-- BrainChain: Board.grade_accepts_only_verified
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = gradeSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (apart1 : recordSlot (Sevm.argWord F.sevm 0) + 1 ≠ 0)
+    (apart10 : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0)
+    (apart11 : recordSlot (Sevm.argWord F.sevm 0) + 11 ≠ 0)
+    (used10 : usedSlot (Sevm.argWord F.sevm 1) ≠ recordSlot (Sevm.argWord F.sevm 0) + 10)
+    (used11 : usedSlot (Sevm.argWord F.sevm 1) ≠ recordSlot (Sevm.argWord F.sevm 0) + 11) :
+    acceptedByteOf
+        (post.getStorVal F.sevm.currentTarget (recordSlot (Sevm.argWord F.sevm 0) + 1)) ≠ 0 →
+      statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 →
+      verifiedOf
+        (F.devm.getStorVal F.sevm.currentTarget (recordSlot (Sevm.argWord F.sevm 0) + 11)) ≠ 0 :=
+  grade_accepts_only_verified pc onCode stack memory selector success fork apart1 apart10 apart11
+    used10 used11
 
 end Blanc.Lift.BrainChain.V370.Board
 
@@ -922,3 +1051,111 @@ example {root node : Exec.Deriv} (pc : root.pc = 0)
   freshWord_writes pc onCode fork chain found slot
 
 end Blanc.Lift.BrainChain.Log
+
+/-! WorkerStaking (`Blanc.Lift.BrainChain.V370.Staking`). -/
+
+namespace Blanc.Lift.BrainChain.V370.Staking
+open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite
+
+-- BrainChain: Staking.ownerIn
+example (sevm : Sevm) (b : Devm) :
+    ownerIn sevm b = (b.getStorVal sevm.currentTarget 1).toAdr := rfl
+
+-- BrainChain: Staking.slasherSlot
+example (a : Adr) : slasherSlot a = mapSlot a.toB256 2 := rfl
+
+-- BrainChain: Staking.slasherFlag
+example (sevm : Sevm) (b : Devm) (a : Adr) :
+    slasherFlag sevm b a = 0xff &&& b.getStorVal sevm.currentTarget (slasherSlot a) := rfl
+
+-- BrainChain: Staking.setSlasherSelector
+example : setSlasherSelector = (0x52348080 : B256) := rfl
+
+-- BrainChain: Staking.setOwnerSelector
+example : setOwnerSelector = (0x13af4035 : B256) := rfl
+
+-- BrainChain: Staking.holdSelector
+example : holdSelector = (0xa7e21e80 : B256) := rfl
+
+-- BrainChain: Staking.releaseSelector
+example : releaseSelector = (0x19165587 : B256) := rfl
+
+-- BrainChain: Staking.slashSelector
+example : slashSelector = (0xc96be4cb : B256) := rfl
+
+-- BrainChain: Staking.OtherSlot
+example (w : B256) : OtherSlot w =
+    (w = 0 ∨ w = 1 ∨ w = 3 ∨ ∃ x, w = mapSlot x 4 ∨ w = mapSlot x 4 + 1 ∨ w = mapSlot x 5) := rfl
+
+-- BrainChain: Staking.cert_check
+example : Cert.check code cert = true := cert_check
+
+-- BrainChain: Staking.jumps_ok
+example : Cert.jumpsOk code cert = true := jumps_ok
+
+-- BrainChain: Staking.setSlasher_requires_owner
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = setSlasherSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    F.sevm.caller = ownerIn F.sevm F.devm :=
+  setSlasher_requires_owner pc onCode stack memory selector success fork
+
+-- BrainChain: Staking.setOwner_requires_owner
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = setOwnerSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    F.sevm.caller = ownerIn F.sevm F.devm :=
+  setOwner_requires_owner pc onCode stack memory selector success fork
+
+-- BrainChain: Staking.hold_requires_slasher
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = holdSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    slasherFlag F.sevm F.devm F.sevm.caller ≠ 0 :=
+  hold_requires_slasher pc onCode stack memory selector success fork
+
+-- BrainChain: Staking.release_requires_slasher
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = releaseSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork) :
+    slasherFlag F.sevm F.devm F.sevm.caller ≠ 0 :=
+  release_requires_slasher pc onCode stack memory selector success fork
+
+-- BrainChain: Staking.slash_requires_slasher
+example {F : Exec.Deriv} {post : Devm}
+    (pc : F.pc = 0) (onCode : F.sevm.code = code)
+    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
+    (selector : Sevm.selector F.sevm = slashSelector)
+    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
+    (apart : slasherSlot F.sevm.caller ≠ 0) :
+    slasherFlag F.sevm F.devm F.sevm.caller ≠ 0 :=
+  slash_requires_slasher pc onCode stack memory selector success fork apart
+
+-- BrainChain: Staking.slashers_writes
+example {root node : Exec.Deriv} (pc : root.pc = 0)
+    (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
+    (chain : Exec.Deriv.ParentPrefix root node)
+    {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write)
+    {a : Adr} (slot : write.key = slasherSlot a) :
+    Sevm.selector root.sevm = setSlasherSelector ∨ OtherSlot (slasherSlot a) :=
+  slashers_writes pc onCode fork chain found slot
+
+-- BrainChain: Staking.frame_writes
+example {root node : Exec.Deriv} (pc : root.pc = 0)
+    (onCode : root.sevm.code = code) (fork : CoveredFork root.sevm.benvStat.fork)
+    (chain : Exec.Deriv.ParentPrefix root node)
+    {write : Exec.StorageWrite} (found : Exec.Deriv.successfulSstore? node = some write)
+    (selected : Sevm.selector root.sevm = holdSelector ∨
+      Sevm.selector root.sevm = releaseSelector ∨ Sevm.selector root.sevm = slashSelector) :
+    OtherSlot write.key :=
+  frame_writes pc onCode fork chain found selected
+
+end Blanc.Lift.BrainChain.V370.Staking

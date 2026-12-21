@@ -17,6 +17,10 @@ import Blanc.Lift.BrainChain.V370.Board.RulingLog
 import Blanc.Lift.BrainChain.V370.Board.RulePaysLog
 import Blanc.Lift.BrainChain.V370.Board.AppealLog
 import Blanc.Lift.BrainChain.Log.Writes
+import Blanc.Lift.BrainChain.V370.Board.Admin
+import Blanc.Lift.BrainChain.V370.Board.VerdictGrade
+import Blanc.Lift.BrainChain.V370.Staking.Guards
+import Blanc.Lift.BrainChain.V370.Staking.Writes
 
 /-!
 # Axioms behind every headline theorem
@@ -41,7 +45,12 @@ import Blanc.Lift.BrainChain.Log.Writes
 #print axioms Blanc.Lift.BrainChain.V370.Board.setPaused_requires_guardian_or_owner
 #print axioms Blanc.Lift.BrainChain.V370.Board.setGuardian_requires_owner
 #print axioms Blanc.Lift.BrainChain.V370.Board.setOwner_requires_owner
-#print axioms Blanc.Lift.BrainChain.V370.Board.pausedWord_writes
+#print axioms Blanc.Lift.BrainChain.V370.Board.pausedWord_writes_posts
+#print axioms Blanc.Lift.BrainChain.V370.Board.verdictSignerWord_writes
+#print axioms Blanc.Lift.BrainChain.V370.Board.setVerdictSigner_requires_admin
+#print axioms Blanc.Lift.BrainChain.V370.Board.proveVerdict_requires_signer
+#print axioms Blanc.Lift.BrainChain.V370.Board.gradeWithVerdict_requires_signer
+#print axioms Blanc.Lift.BrainChain.V370.Board.grade_accepts_only_verified
 
 -- DecisionExecutor.
 #print axioms Blanc.Lift.BrainChain.V370.Executor.cert_check
@@ -50,7 +59,7 @@ import Blanc.Lift.BrainChain.Log.Writes
 #print axioms Blanc.Lift.BrainChain.V370.Executor.clearVeto_requires_admin
 #print axioms Blanc.Lift.BrainChain.V370.Executor.setGuardian_requires_admin
 #print axioms Blanc.Lift.BrainChain.V370.Executor.execute_requires_open_change
-#print axioms Blanc.Lift.BrainChain.V370.Executor.execute_marks_before_call
+#print axioms Blanc.Lift.BrainChain.V370.Executor.execute_marks_before_calls
 
 -- TaskBoard payments.
 #print axioms Blanc.Lift.BrainChain.V370.Board.safeTransfer_call
@@ -78,3 +87,12 @@ import Blanc.Lift.BrainChain.Log.Writes
 #print axioms Blanc.Lift.BrainChain.Log.record_requires_fresh_attestation
 #print axioms Blanc.Lift.BrainChain.Log.setMaxAttestationAge_requires_owner_in_bounds
 #print axioms Blanc.Lift.BrainChain.Log.freshWord_writes
+#print axioms Blanc.Lift.BrainChain.V370.Staking.cert_check
+#print axioms Blanc.Lift.BrainChain.V370.Staking.jumps_ok
+#print axioms Blanc.Lift.BrainChain.V370.Staking.setSlasher_requires_owner
+#print axioms Blanc.Lift.BrainChain.V370.Staking.setOwner_requires_owner
+#print axioms Blanc.Lift.BrainChain.V370.Staking.hold_requires_slasher
+#print axioms Blanc.Lift.BrainChain.V370.Staking.release_requires_slasher
+#print axioms Blanc.Lift.BrainChain.V370.Staking.slash_requires_slasher
+#print axioms Blanc.Lift.BrainChain.V370.Staking.slashers_writes
+#print axioms Blanc.Lift.BrainChain.V370.Staking.frame_writes

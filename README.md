@@ -10,7 +10,7 @@ The proofs are built on [Blanc](https://github.com/skbaek/blanc) by skbaek, whic
 
 ## Contract set 3.7.0
 
-The next contract set has its own proofs in [`set-3.7.0/`](set-3.7.0/README.md): every theorem below holds again, with the same statement, for the set's GuardianGate, TaskBoard and DecisionExecutor, and three more for its DecisionLog. They are checked against the set's BrainChain testnet deployment until it is live on mainnet, and against the mainnet bytes before it goes live there. `SET=3.7.0 ./check.sh` runs them; the claims and the recorded run are in `set-3.7.0/CLAIMS.md` and `set-3.7.0/VERIFIED.md`. This page and the files at the top level are about set 3.6.0.
+The next contract set has its own proofs in [`set-3.7.0/`](set-3.7.0/README.md). 40 of the 42 theorems below hold again, with the same statement, for the set's GuardianGate, TaskBoard and DecisionExecutor; the other two describe functions that changed and are restated. New theorems cover the board's verdict path, the DecisionLog's daily re-attestation and the WorkerStaking contract that carries stakes from one set to the next. They are checked against the set's BrainChain testnet deployment until it is live on mainnet, and against the mainnet bytes before it goes live there. `SET=3.7.0 ./check.sh` runs them; the claims and the recorded run are in `set-3.7.0/CLAIMS.md` and `set-3.7.0/VERIFIED.md`. This page and the files at the top level are about set 3.6.0.
 
 ## The contracts
 
@@ -142,7 +142,7 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 | Path | Contents |
 |---|---|
 | `check.sh` | the one-command check |
-| `lean/patches/` | twenty-four commits on top of Blanc `bdb2984` (0001 to 0019 for set 3.6.0, 0020 to 0024 for set 3.7.0), as `git format-patch` output |
+| `lean/patches/` | twenty-three commits on top of Blanc `bdb2984` (0001 to 0019 for set 3.6.0, 0020 to 0023 for set 3.7.0), as `git format-patch` output |
 | `lean/Claims.lean` | the exact statements, pinned |
 | `lean/Axioms.lean` | `#print axioms` for every headline theorem |
 | `lean/CodeHex.lean` | prints the certified bytes |
@@ -163,4 +163,4 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 
 ## Why patches on Blanc
 
-The Lean work is twenty-four commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `ee54937f05c3fd12e0fcdac2e92c0cca128f5518` hash for hash, and `check.sh` stops if it does not.
+The Lean work is twenty-three commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `ee54937f05c3fd12e0fcdac2e92c0cca128f5518` hash for hash, and `check.sh` stops if it does not.

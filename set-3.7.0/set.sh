@@ -1,6 +1,6 @@
 # Contract set 3.7.0: the chain, addresses and bytes the proofs are checked against, and the modules
 # that hold them. Sourced by check.sh when SET=3.7.0. Until 3.7.0 is deployed on mainnet these are its
-# BrainChain testnet deployment (chain 274630, block 7981); scripts/set370-mainnet.sh rewrites this
+# BrainChain testnet deployment (chain 274630, blocks 10444 to 10469); scripts/set370-mainnet.sh rewrites this
 # file, the bytes in onchain/ and the immutables in the proofs for the mainnet deployment.
 CHAIN_ID=0x430c6
 CHAIN_DEC=274630
@@ -9,10 +9,11 @@ OTHER_SETS='^Blanc/Lift/BrainChain/(Gate|GateWs|Board|BoardWs|Executor)/'
 
 # name, address, runtime size, runtime sha256
 CONTRACTS=(
-  "gate 0xF5F004c9B5485bf0e96646ccf76bCdAC5Eec4A1C 1480 37fc4572abd6b60802c0c0ebd5f4da6b57b36725702a6859e440e6743480a325"
-  "board 0x3927a2df39A0704573D1C00D0C11e3F77fff93Ec 18382 71cedf7f3d9c5b33728f4abe1260bdccbb4e321c5522144d34a9e3d6f9b5efd0"
-  "executor 0xa8422146BB0A66669f43e19460b793A1D375Ad8e 10011 21481104388a0412b43088c1a11edbdc5a8ba62f1b5c9e763db7e060253c06ae"
-  "log 0x38143da17afAE4C994427744315348c904913B86 6161 9be40336fa099c9a7be8a6759878540e8f3661777a1783d00c2723ce9df8f76f"
+  "gate 0xf7A83eCF7DD352aB0ED7382d7355A1BEaA03a5d8 1480 4866f234b628eb9ba3f575a6978ec2848e4fd26e9de6a6588baba37fb4b85f7e"
+  "board 0xD20f72a752FbDb136111e5c443e0ED4F94471b49 21159 8bb2c9513e5cabea4c6691cf673e282a8c36ebc9bf519bc7cd937238d592c92a"
+  "executor 0xfb8EEb3659083c65F465bc0b374135Fe84f39CB0 10598 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
+  "log 0xe6AF592Bd28eF095E5bA16af09EFA03f7c5deE05 6181 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
+  "staking 0xb770D0dCAF48E463e37aa04651E82b9a442EA7F1 5703 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
 )
 
 MODULES=(
@@ -28,8 +29,8 @@ MODULES=(
   Blanc.Lift.BrainChain.Log.Cert Blanc.Lift.BrainChain.Log.CheckTries Blanc.Lift.BrainChain.Log.CheckPart0 Blanc.Lift.BrainChain.Log.CheckPart1 Blanc.Lift.BrainChain.Log.CheckPart2 Blanc.Lift.BrainChain.Log.CheckPart3
   Blanc.Lift.BrainChain.Log.Check Blanc.Lift.BrainChain.Log.Jumps
   Blanc.Lift.BrainChain.LogWs.Ann Blanc.Lift.BrainChain.LogWs.Check0 Blanc.Lift.BrainChain.LogWs.Check1 Blanc.Lift.BrainChain.LogWs.Check2 Blanc.Lift.BrainChain.LogWs.Check3 Blanc.Lift.BrainChain.LogWs.Check
-  Blanc.Lift.BrainChain.Walk Blanc.Lift.BrainChain.Query Blanc.Lift.BrainChain.ReachKit
-  Blanc.Lift.BrainChain.V370.Gate.Guards Blanc.Lift.BrainChain.V370.Gate.Writes Blanc.Lift.BrainChain.V370.Board.Guards Blanc.Lift.BrainChain.V370.Board.Writes
+  Blanc.Lift.BrainChain.Walk Blanc.Lift.BrainChain.Query Blanc.Lift.BrainChain.ReachKit Blanc.Lift.BrainChain.ReachQuiet
+  Blanc.Lift.BrainChain.V370.Gate.Guards Blanc.Lift.BrainChain.V370.Gate.Writes Blanc.Lift.BrainChain.V370.Board.Guards Blanc.Lift.BrainChain.V370.Board.Writes Blanc.Lift.BrainChain.V370.Board.Admin Blanc.Lift.BrainChain.V370.Board.VerdictKit Blanc.Lift.BrainChain.V370.Board.Verdict Blanc.Lift.BrainChain.V370.Board.VerdictGrade
   Blanc.Lift.BrainChain.V370.Executor.Guards Blanc.Lift.BrainChain.V370.Executor.Execute Blanc.Lift.BrainChain.V370.Executor.Marks
   Blanc.Lift.BrainChain.V370.Board.Transfer Blanc.Lift.BrainChain.V370.Board.Settle Blanc.Lift.BrainChain.V370.Board.Finalize Blanc.Lift.BrainChain.V370.Board.Pay Blanc.Lift.BrainChain.V370.Board.PaySettle
   Blanc.Lift.BrainChain.V370.Board.FinalizePay Blanc.Lift.BrainChain.V370.Board.FinalizeRuled Blanc.Lift.BrainChain.V370.Board.Bond Blanc.Lift.BrainChain.V370.Board.FinalizeAppealed
@@ -38,4 +39,8 @@ MODULES=(
   Blanc.Lift.BrainChain.V370.Board.MemFacts Blanc.Lift.BrainChain.V370.Board.MemStore Blanc.Lift.BrainChain.V370.Board.RecordDecode Blanc.Lift.BrainChain.V370.Board.MemLemmas
   Blanc.Lift.BrainChain.V370.Board.TailLog Blanc.Lift.BrainChain.V370.Board.RulingLog Blanc.Lift.BrainChain.V370.Board.RulePaysLog Blanc.Lift.BrainChain.V370.Board.AppealLog
   Blanc.Lift.BrainChain.Log.Guards Blanc.Lift.BrainChain.Log.Writes
+  Blanc.Lift.BrainChain.V370.Staking.Cert Blanc.Lift.BrainChain.V370.Staking.CheckTries Blanc.Lift.BrainChain.V370.Staking.CheckPart0 Blanc.Lift.BrainChain.V370.Staking.CheckPart1 Blanc.Lift.BrainChain.V370.Staking.CheckPart2 Blanc.Lift.BrainChain.V370.Staking.CheckPart3
+  Blanc.Lift.BrainChain.V370.Staking.Check Blanc.Lift.BrainChain.V370.Staking.Jumps
+  Blanc.Lift.BrainChain.V370.StakingWs.Ann Blanc.Lift.BrainChain.V370.StakingWs.Check0 Blanc.Lift.BrainChain.V370.StakingWs.Check1 Blanc.Lift.BrainChain.V370.StakingWs.Check2 Blanc.Lift.BrainChain.V370.StakingWs.Check3 Blanc.Lift.BrainChain.V370.StakingWs.Check
+  Blanc.Lift.BrainChain.V370.Staking.Guards Blanc.Lift.BrainChain.V370.Staking.Writes
 )

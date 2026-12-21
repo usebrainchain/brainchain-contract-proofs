@@ -2,6 +2,7 @@ import Blanc.Lift.BrainChain.V370.Gate.Cert
 import Blanc.Lift.BrainChain.V370.Board.Cert
 import Blanc.Lift.BrainChain.V370.Executor.Cert
 import Blanc.Lift.BrainChain.Log.Cert
+import Blanc.Lift.BrainChain.V370.Staking.Cert
 
 /-!
 # The bytes the contract set 3.7.0 proofs are about
@@ -22,3 +23,4 @@ def hexOf (code : ByteArray) : String :=
 #eval IO.println ("board " ++ hexOf Blanc.Lift.BrainChain.V370.Board.code)
 #eval IO.println ("executor " ++ hexOf Blanc.Lift.BrainChain.V370.Executor.code)
 #eval IO.println ("log " ++ hexOf Blanc.Lift.BrainChain.Log.code)
+#eval IO.println ("staking " ++ hexOf Blanc.Lift.BrainChain.V370.Staking.code)

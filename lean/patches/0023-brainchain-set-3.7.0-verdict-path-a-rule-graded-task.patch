@@ -1,0 +1,2692 @@
+From 9522503eaaee659a2704706f946e93704cb71655 Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Mon, 21 Dec 2026 18:27:06 +0000
+Subject: [PATCH 23/23] brainchain: set 3.7.0 verdict path, a rule-graded task
+ needs the verdict signer's signature
+
+---
+ Blanc/Lift/BrainChain/V370/Board/Verdict.lean | 1150 +++++++++++++++++
+ .../BrainChain/V370/Board/VerdictGrade.lean   |  994 ++++++++++++++
+ .../BrainChain/V370/Board/VerdictKit.lean     |  512 ++++++++
+ 3 files changed, 2656 insertions(+)
+ create mode 100644 Blanc/Lift/BrainChain/V370/Board/Verdict.lean
+ create mode 100644 Blanc/Lift/BrainChain/V370/Board/VerdictGrade.lean
+ create mode 100644 Blanc/Lift/BrainChain/V370/Board/VerdictKit.lean
+
+diff --git a/Blanc/Lift/BrainChain/V370/Board/Verdict.lean b/Blanc/Lift/BrainChain/V370/Board/Verdict.lean
+new file mode 100644
+index 0000000..d78e8f3
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/V370/Board/Verdict.lean
+@@ -0,0 +1,1150 @@
++import Blanc.Lift.BrainChain.V370.Board.VerdictKit
++import Blanc.Lift.BrainChain.V370.Board.Guards
++
++/-!
++# TaskBoard: a rule-graded task's verdict
++
++The final 3.7.0 task board pays a rule-graded task (one posted with a nonzero statement hash) only
++once the verdict signer's signature of its verdict has been checked on chain.  `_prove` reads the
++task's statement hash (word 10 of the record at `keccak256(id ‖ 11)`), refuses a zero one, recovers
++the signer of the verdict digest with the ECRECOVER precompile (address 1) and compares it with the
++verdict signer the admin stored in slot 15.
++
++This file walks `proveVerdict(uint256,bytes)` and `gradeWithVerdict(uint256,uint256,bytes)` from pc 0
++through `_prove` inside a successful run.
++-/
++
++namespace Blanc.Lift.BrainChain.V370.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.BrainChain.V370.Board.VerdictKit
++
++/-- `proveVerdict(uint256,bytes)`. -/
++def proveVerdictSelector : B256 := 0x67d33ecc
++
++/-- `gradeWithVerdict(uint256,uint256,bytes)`. -/
++def gradeWithVerdictSelector : B256 := 0x271c20ca
++
++/-- `grade(uint256,uint256)`. -/
++def gradeSelector : B256 := 0x5c2b4fcf
++
++/-- The ECRECOVER precompile. -/
++def ecrecoverAdr : Adr := 1
++
++/-- The storage slot of task `id`'s record: `keccak256(id ‖ 11)`, the `_tasks` mapping at slot 11. -/
++def recordSlot (id : B256) : B256 := (id.toBytes ++ (11 : B256).toBytes).keccak
++
++/-- The verdict signer in the state `b`: the low 20 bytes of slot 15 of the frame's own storage. -/
++def verdictSignerIn (sevm : Sevm) (b : Devm) : Adr := (b.getStorVal sevm.currentTarget 15).toAdr
++
++/-- Task `id`'s statement hash in the state `b`: word 10 of its record. -/
++def statementHashWord (sevm : Sevm) (b : Devm) (id : B256) : B256 :=
++  b.getStorVal sevm.currentTarget (recordSlot id + 10)
++
++/-- The word the board reads as the recovered signer: the first 32 bytes the precompile returned,
++padded with zeros (solc clears the output word before the call). -/
++def answerWord (out : Bytes) : B256 := Bytes.toB256 (out.sliceD 0 32 0)
++
++theorem le_of_not_gt_check {x m : B256} (h : B256.eqCheck (B256.gtCheck x m) 0 ≠ 0) :
++    x.toNat ≤ m.toNat := by
++  have e := B256.eqCheck_ne_zero_iff.mp h
++  unfold B256.gtCheck at e
++  split at e
++  · exact absurd e (by decide)
++  · rename_i hn
++    have : ¬ m.toNat < x.toNat := fun h' => hn (B256.lt_iff_toNat_lt_toNat.mpr h')
++    omega
++
++theorem mask64_toNat :
++    (Bytes.toB256 [1] <<< (Bytes.toB256 [64]).toNat - Bytes.toB256 [1]).toNat = 2 ^ 64 - 1 := by
++  decide
++
++/-! ## From pc 0 to the entry points -/
++
++theorem root_proveVerdict {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = proveVerdictSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_06a3_c283 F.devm [proveVerdictSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_zero o1 cert_check (by decide) success fork
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_zero c1 cert_check (by decide) success fork
++  obtain ⟨c3⟩ := SolcSignedQuery.selector_gt_zero c2 cert_check (by decide) success fork
++  obtain ⟨c4⟩ := SolcSignedQuery.selector_eq_zero c3 cert_check (by decide) success fork
++  obtain ⟨c5⟩ := SolcSignedQuery.selector_eq_zero c4 cert_check (by decide) success fork
++  obtain ⟨c6⟩ := SolcSignedQuery.selector_eq_zero c5 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c6 cert_check (by decide) rfl success fork
++
++theorem root_gradeWithVerdict {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_04e1_c294 F.devm [gradeWithVerdictSelector] freeMem
++      []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_succ o1 cert_check (by decide) success fork
++  obtain ⟨o2⟩ := c1.destH cert_check success fork.stateGas
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_zero o2 cert_check (by decide) success fork
++  obtain ⟨c3⟩ := SolcSignedQuery.selector_gt_zero c2 cert_check (by decide) success fork
++  obtain ⟨c4⟩ := SolcSignedQuery.selector_eq_zero c3 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c4 cert_check (by decide) rfl success fork
++
++theorem root_grade {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = gradeSelector)
++    (success : F.exn = .ok post) (fork : NeutralFork F.sevm.benvStat.fork) :
++    Nonempty (CursorStateAt code cert F t_0655_c280 F.devm [gradeSelector] freeMem []) := by
++  obtain ⟨selected⟩ := root_selected pc onCode stack memory success fork
++  rw [selector] at selected
++  obtain ⟨c0⟩ := SolcSignedQuery.selector_gt_succ selected cert_check (by decide) success fork
++  obtain ⟨o1⟩ := c0.destH cert_check success fork.stateGas
++  obtain ⟨c1⟩ := SolcSignedQuery.selector_gt_zero o1 cert_check (by decide) success fork
++  obtain ⟨c2⟩ := SolcSignedQuery.selector_gt_zero c1 cert_check (by decide) success fork
++  obtain ⟨c3⟩ := SolcSignedQuery.selector_gt_zero c2 cert_check (by decide) success fork
++  exact SolcSignedQuery.selector_eq_succ c3 cert_check (by decide) rfl success fork
++
++/-! ## Calldata decoders -/
++
++section Walks
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {o : Outcome}
++
++include project in
++/-- solc's `bytes calldata` decoder (entry 179): the length word, checked below `2 ^ 64`, and the
++start of the bytes. -/
++theorem dec179_returned (fork : CoveredFork sevm.benvStat.fork) {x cds ρ : B256}
++    {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: cds :: ρ :: R) M G) t_4675_c179
++      (.returned D)) :
++    ∃ G', D = St b (Sevm.dataWord sevm x :: (x + Bytes.toB256 [32]) :: R) M G' ∧
++      (Sevm.dataWord sevm x).toNat < 2 ^ 64 := by
++  unfold t_4675_c179 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4685_c179 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨lenOk, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_469b_c179 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_46b2_c179 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  have le := le_of_not_gt_check lenOk
++  rw [mask64_toNat] at le
++  exact ⟨_, rfl, by omega⟩
++
++include project in
++/-- The `(uint256, bytes)` decoder of `proveVerdict` (entry 105). -/
++theorem dec105_returned (fork : CoveredFork sevm.benvStat.fork) {cds r : B256} {S : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (4 :: cds :: r :: S) M G) t_4987_c105
++      (.returned D)) :
++    ∃ (len st : B256) (G' : Nat), D = St b (len :: st :: Sevm.dataWord sevm 4 :: S) M G' ∧
++      len.toNat < 2 ^ 64 := by
++  unfold t_4987_c105 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4999_c105 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_49b5_c105 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_4675_c179) rfl run
++  obtain ⟨_, rfl, lenOk⟩ := dec179_returned project fork callee
++  unfold t_49c1_c105 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, lenOk⟩
++
++include project in
++/-- The `(uint256, uint256, bytes)` decoder of `gradeWithVerdict` (entry 116). -/
++theorem dec116_returned (fork : CoveredFork sevm.benvStat.fork) {cds r : B256} {S : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (4 :: cds :: r :: S) M G) t_4885_c116
++      (.returned D)) :
++    ∃ (len st : B256) (G' : Nat),
++      D = St b (len :: st :: Sevm.dataWord sevm (4 + 32) :: Sevm.dataWord sevm 4 :: S) M G' ∧
++      len.toNat < 2 ^ 64 := by
++  unfold t_4885_c116 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4898_c116 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_48bb_c116 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_4675_c179) rfl run
++  obtain ⟨_, rfl, lenOk⟩ := dec179_returned project fork callee
++  unfold t_48c7_c116 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, lenOk⟩
++
++end Walks
++
++theorem or_check_zero {x y : B256} (h : B256.eqCheck (x ||| y) 0 ≠ 0) : x = 0 ∧ y = 0 := by
++  have e := B256.eqCheck_ne_zero_iff.mp h
++  have t := congrArg B256.toNat e
++  rw [B256.toNat_or, show (0 : B256).toNat = 0 by decide, Nat.or_eq_zero_iff] at t
++  exact ⟨B256.toNat_inj _ _ (by rw [t.1]; decide), B256.toNat_inj _ _ (by rw [t.2]; decide)⟩
++
++theorem not_lt_of_check {x y : B256} (h : B256.ltCheck x y = 0) : y.toNat ≤ x.toNat := by
++  unfold B256.ltCheck at h
++  split at h
++  · exact absurd h (by decide)
++  · rename_i hn
++    have : ¬ x.toNat < y.toNat := fun h' => hn (B256.lt_iff_toNat_lt_toNat.mpr h')
++    omega
++
++theorem not_gt_of_check {x y : B256} (h : B256.gtCheck x y = 0) : x.toNat ≤ y.toNat := by
++  unfold B256.gtCheck at h
++  split at h
++  · exact absurd h (by decide)
++  · rename_i hn
++    have : ¬ y.toNat < x.toNat := fun h' => hn (B256.lt_iff_toNat_lt_toNat.mpr h')
++    omega
++
++theorem eqCheck_zero_iff (x : B256) : B256.eqCheck x 0 = 0 ↔ x ≠ 0 := by
++  unfold B256.eqCheck
++  split
++  · rename_i h; exact ⟨fun e => absurd e (by decide), fun n => absurd h n⟩
++  · rename_i h; exact ⟨fun _ => h, fun _ => rfl⟩
++
++theorem eq_of_eqCheck {x y : B256} (h : B256.eqCheck x y ≠ 0) : x = y := by
++  unfold B256.eqCheck at h
++  split at h
++  · assumption
++  · exact absurd rfl h
++
++theorem getStorVal_of_stor {b b0 : Devm} (h : ∀ a, Devm.getStor b a = Devm.getStor b0 a)
++    (t : Adr) (k : B256) : b.getStorVal t k = b0.getStorVal t k := by
++  show (Devm.getStor b t).get k = (Devm.getStor b0 t).get k
++  rw [h]
++
++/-- What a successful `_prove(id, signature)` establishes about the storage `b` it starts from:
++the task's statement hash is set, and the ecrecover precompile answered with the verdict signer,
++which is not zero. -/
++def ProveFacts (sevm : Sevm) (b : Devm) (id : B256) : Prop :=
++  statementHashWord sevm b id ≠ 0 ∧
++    ∃ (bc : Devm) (input out : Bytes), StaticAnswered sevm bc ecrecoverAdr input out ∧
++      input.length = 128 ∧ (answerWord out).toAdr = verdictSignerIn sevm b ∧
++      verdictSignerIn sevm b ≠ 0
++
++theorem ProveFacts.of_stor {sevm : Sevm} {b b0 : Devm} {id : B256}
++    (h : ∀ a, Devm.getStor b a = Devm.getStor b0 a) (f : ProveFacts sevm b id) :
++    ProveFacts sevm b0 id := by
++  unfold ProveFacts statementHashWord verdictSignerIn at *
++  simp only [getStorVal_of_stor h] at f
++  exact f
++
++theorem ProveFacts.of_afterSload {sevm : Sevm} {b : Devm} {id k : B256}
++    (f : ProveFacts sevm (afterSload sevm b k) id) : ProveFacts sevm b id :=
++  f.of_stor (afterSload_getStor sevm b k)
++
++theorem ProveFacts.of_sstore {sevm : Sevm} {b : Devm} {id k v : B256}
++    (h10 : k ≠ recordSlot id + 10) (h15 : k ≠ 15)
++    (f : ProveFacts sevm (afterSstore sevm b k v) id) : ProveFacts sevm b id := by
++  unfold ProveFacts statementHashWord verdictSignerIn at *
++  have e : ∀ x, k ≠ x → (afterSstore sevm b k v).getStorVal sevm.currentTarget x =
++      b.getStorVal sevm.currentTarget x := fun x hx => by
++    show (Devm.getStor _ _).get _ = (Devm.getStor _ _).get _
++    rw [afterSstore_getStor_self, Stor.get_set_ne _ hx]
++  rw [e _ h10, e _ h15] at f
++  exact f
++
++theorem eqCheck2_zero (x : B256) : B256.eqCheck (B256.eqCheck x 0) 0 = 0 ↔ x = 0 := by
++  rw [eqCheck_zero_iff]
++  unfold B256.eqCheck
++  split
++  · rename_i h; exact ⟨fun _ => h, fun _ => by decide⟩
++  · rename_i h; exact ⟨fun n => absurd rfl n, fun e => absurd e h⟩
++
++theorem eqCheck2_ne_zero (x : B256) : B256.eqCheck (B256.eqCheck x 0) 0 ≠ 0 ↔ x ≠ 0 := by
++  rw [Ne, eqCheck2_zero]
++
++section Walks2
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {o : Outcome}
++
++include project in
++/-- solc's `address` validator over memory (entry 182). -/
++theorem val182_returned (fork : CoveredFork sevm.benvStat.fork) {x ρ : B256} {R : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: R) M G) t_472f_c182 (.returned D)) :
++    ∃ G', D = St b R M G' := by
++  unfold t_472f_c182 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry
++  cases entry
++  unfold t_0a26_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  exact rpw_ret run
++
++include project in
++/-- solc's `uint128` validator over memory (entry 177). -/
++theorem val177_returned (fork : CoveredFork sevm.benvStat.fork) {x ρ : B256} {R : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: R) M G) t_4632_c177 (.returned D)) :
++    ∃ G', D = St b R M G' := by
++  unfold t_4632_c177 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry
++  cases entry
++  unfold t_0a26_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  exact rpw_ret run
++
++include project in
++/-- solc's `bool` validator over memory (entry 199). -/
++theorem val199_returned (fork : CoveredFork sevm.benvStat.fork) {x ρ : B256} {R : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: R) M G) t_4806_c199 (.returned D)) :
++    ∃ G', D = St b R M G' := by
++  unfold t_4806_c199 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry
++  cases entry
++  unfold t_0a26_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  exact rpw_ret run
++
++include project in
++/-- `_isAccountId` (entry 157): a nonzero word whose high 96 bits are zero. -/
++theorem acct157_returned (fork : CoveredFork sevm.benvStat.fork) {m ρ : B256} {R : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (m :: ρ :: R) M G) t_412e_c157 (.returned D)) :
++    ∃ (c : B256) (G' : Nat), D = St b (c :: R) M G' ∧
++      (c ≠ 0 ↔ (m >>> (Bytes.toB256 [0xa0]).toNat = 0 ∧ m ≠ 0)) := by
++  unfold t_412e_c157 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  · unfold t_413c_c157 at run
++    vd_ys
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    refine ⟨_, _, rfl, ?_⟩
++    rw [eqCheck2_zero] at z
++    rw [eqCheck2_ne_zero]
++    exact ⟨fun h => ⟨z, h⟩, fun h => h.2⟩
++  · rw [show cert.prog[40]? = some t_2515_c40 from rfl] at entry
++    cases entry
++    unfold t_2515_c40 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    refine ⟨_, _, rfl, ?_⟩
++    have hn : m >>> (Bytes.toB256 [0xa0]).toNat ≠ 0 := by
++      intro hz
++      exact nz ((eqCheck2_zero _).mpr hz)
++    rw [(eqCheck_zero_iff _).mpr hn]
++    exact ⟨fun h => absurd rfl h, fun h => absurd h.1 hn⟩
++
++include project in
++/-- solc's decoder of a `(address, uint128, bool)` struct reply into fresh memory (entry 217): the
++struct is laid at the free pointer `m0`, which moves past it and is checked below `2 ^ 64`. -/
++theorem dec217_returned (fork : CoveredFork sevm.benvStat.fork) {st en ρ m0 : B256}
++    {R : List B256} {D : Devm} (inv : VPtr M m0) (lo : 96 ≤ m0.toNat) (hi : m0.toNat < 2 ^ 250)
++    (run : SFunc.RunP P cert.prog sevm (St b (st :: en :: ρ :: R) M G) t_5165_c217
++      (.returned D)) :
++    ∃ (M' : Mem) (q : B256) (G' : Nat), D = St b (m0 :: R) M' G' ∧ VPtr M' q ∧
++      96 ≤ q.toNat ∧ q.toNat < 2 ^ 64 := by
++  unfold t_5165_c217 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_5175_c217 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨fresh, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  obtain ⟨c1, c2⟩ := or_check_zero fresh
++  have e1 := not_gt_of_check c1
++  rw [mask64_toNat] at e1
++  have e2 := not_lt_of_check c2
++  have hq : (m0 + Bytes.toB256 [96]).toNat = m0.toNat + 96 := by
++    rw [toNat_add_lt (by rw [v60]; omega), v60]
++  unfold t_51a3_c217 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_472f_c182) rfl run
++  obtain ⟨_, rfl⟩ := val182_returned project fork callee
++  unfold t_51b1_c217 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_go
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_4632_c177) rfl run
++  obtain ⟨_, rfl⟩ := val177_returned project fork callee2
++  unfold t_51c1_c217 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run
++  have run := cont2
++  vd_go
++  obtain ⟨_, D3, callee3, cont3⟩ := rpw_callRet (g := t_4806_c199) rfl run
++  obtain ⟨_, rfl⟩ := val199_returned project fork callee3
++  unfold t_51d4_c217 at cont3
++  obtain ⟨_, cont3⟩ := rpw_dest cont3
++  clear run
++  have run := cont3
++  vd_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, inv, by omega, by omega⟩
++
++include project in
++/-- `_accountOf` (entry 156): an account-shaped id is its own account; any other id is looked up
++with a `STATICCALL` of the ModelRegistry's `get(bytes32)`, which keeps every storage map. -/
++theorem acct156_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    {m ρ p : B256} {R : List B256} {D : Devm} (inv : VPtr M p) (lo : 96 ≤ p.toNat)
++    (hi : p.toNat < 2 ^ 64)
++    (run : SFunc.RunP P cert.prog sevm (St b (m :: ρ :: R) M G) t_3f03_c156 (.returned D)) :
++    ∃ (D' : Devm) (w q : B256) (M' : Mem) (G' : Nat), D = St D' (w :: R) M' G' ∧
++      (∀ a, Devm.getStor D' a = Devm.getStor b a) ∧ VPtr M' q ∧ 96 ≤ q.toNat ∧
++      q.toNat < 2 ^ 64 := by
++  unfold t_3f03_c156 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_412e_c157) rfl run
++  obtain ⟨c, _, rfl, hc⟩ := acct157_returned project fork callee
++  unfold t_3f0d_c156 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_go
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  · unfold t_3f12_c156 at run
++    vd_go
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++    obtain ⟨d2, call, run⟩ := rpw_next run
++    obtain ⟨flag, out, post, bound, answered⟩ := ri_staticcall_bounded fork (project call)
++    have short := hrep (project call)
++    rw [post.returnData] at short
++    rw [post.eq_St] at run
++    vd_go
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++    · exact (rpw_dead (by decide) dead).elim
++    unfold t_3f74_c156 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    obtain ⟨_, _, inv, run⟩ := rpw_mload40_vp project ((inv.extends' _).write p.toNat _ (Or.inl lo)) run
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, rfl⟩ := ri_returndatasize (project step)
++    rw [post.returnData] at run
++    vd_go
++    have hb := vbump_bounds (p := p) (n := out.length.toB256)
++      (by rw [B256.toNat_toB256_of_lt (by omega)]; omega)
++    rw [B256.toNat_toB256_of_lt (by omega)] at hb
++    unfold vbump at hb
++    obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_5165_c217) rfl run
++    obtain ⟨M5, q, _, rfl, inv5, lo5, hi5⟩ := dec217_returned project fork inv (by omega) (by omega) callee
++    unfold t_3f98_c156 at cont
++    obtain ⟨_, cont⟩ := rpw_dest cont
++    clear run
++    have run := cont
++    clear inv
++    have inv := inv5
++    vd_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[40]? = some t_2515_c40 from rfl] at entry
++    cases entry
++    unfold t_2515_c40 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, _, _, rfl, post.stor, inv, lo5, hi5⟩
++  · rw [show cert.prog[74]? = some t_3f9e_c74 from rfl] at entry
++    cases entry
++    unfold t_3f9e_c74 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, _, _, rfl, fun _ => rfl, inv, lo, hi⟩
++
++include project in
++/-- `DOMAIN_SEPARATOR()` (entry 112): five words at the free pointer, hashed. -/
++theorem dom112_returned (fork : CoveredFork sevm.benvStat.fork) {ρ p : B256} {R : List B256}
++    {D : Devm} (inv : VPtr M p) (lo : 96 ≤ p.toNat) (hi : p.toNat < 2 ^ 66)
++    (run : SFunc.RunP P cert.prog sevm (St b (ρ :: R) M G) t_17f8_c112 (.returned D)) :
++    ∃ (w q : B256) (M' : Mem) (G' : Nat), D = St b (w :: R) M' G' ∧ VPtr M' q ∧
++      q.toNat = p.toNat + 192 := by
++  unfold t_17f8_c112 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  refine ⟨_, _, _, _, rfl, inv, ?_⟩
++  simp only [B256.toNat_add, Nat.lo_eq, vc0, Nat.reducePow]
++  omega
++
++include project in
++/-- `verdictDigest(...)` (entry 115): the verdict struct hashed at the free pointer, the domain
++separator, then `0x1901 ‖ domain ‖ verdict` hashed. -/
++theorem dig115_returned (fork : CoveredFork sevm.benvStat.fork) {a1 a2 a3 a4 a5 ρ p : B256}
++    {R : List B256} {D : Devm} (inv : VPtr M p) (lo : 96 ≤ p.toNat) (hi : p.toNat < 2 ^ 65)
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: a3 :: a4 :: a5 :: ρ :: R) M G)
++      t_189c_c115 (.returned D)) :
++    ∃ (w q : B256) (M' : Mem) (G' : Nat), D = St b (w :: R) M' G' ∧ VPtr M' q ∧
++      96 ≤ q.toNat ∧ q.toNat < 2 ^ 66 := by
++  unfold t_189c_c115 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_17f8_c112) rfl run
++  have key := dom112_returned project fork inv ?_ ?_ callee
++  rotate_left
++  · simp only [B256.toNat_add, Nat.lo_eq, ve0, Nat.reducePow]; omega
++  · simp only [B256.toNat_add, Nat.lo_eq, ve0, Nat.reducePow]; omega
++  obtain ⟨_, q1, M1, _, rfl, inv1, hq1⟩ := key
++  simp only [B256.toNat_add, Nat.lo_eq, ve0, Nat.reducePow] at hq1
++  unfold t_1918_c115 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run inv
++  have run := cont
++  have inv := inv1
++  vd_go
++  unfold t_1952_c24 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  refine ⟨_, _, _, _, rfl, inv, ?_, ?_⟩
++  · simp only [B256.toNat_add, Nat.lo_eq, v62, Nat.reducePow]; omega
++  · simp only [B256.toNat_add, Nat.lo_eq, v62, Nat.reducePow]; omega
++
++
++
++theorem not31_toNat : (~~~Bytes.toB256 [31]).toNat = 2 ^ 256 - 32 := by decide
++
++theorem mask160_eq_ff20 : (Bytes.toB256 [1] <<< (Bytes.toB256 [0xa0]).toNat - Bytes.toB256 [1]) =
++    Bytes.toB256 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] := by decide
++
++/-- solc's address cleanup `x & (2^160 - 1)` is the word of `x`'s address. -/
++theorem and_mask_eq (x : B256) :
++    (x &&& (Bytes.toB256 [1] <<< (Bytes.toB256 [0xa0]).toNat - Bytes.toB256 [1])) =
++      x.toAdr.toB256 := by
++  rw [mask160_eq_ff20, ← ff20_and_word x]
++  apply B256.toNat_inj
++  rw [B256.toNat_and, B256.toNat_and, Nat.land_comm]
++
++theorem toAdr_ne_of_mask {x : B256}
++    (h : (x &&& (Bytes.toB256 [1] <<< (Bytes.toB256 [0xa0]).toNat - Bytes.toB256 [1])) ≠ 0) :
++    x.toAdr ≠ 0 := by
++  rw [and_mask_eq] at h
++  intro e
++  rw [e] at h
++  exact h (by decide)
++
++theorem ecrecoverAdr_eq : (Bytes.toB256 [1]).toAdr = ecrecoverAdr := by decide
++
++set_option hygiene false in
++/-- An `MSTORE` away from the known word, keeping `VW`. -/
++macro "vw_ms" : tactic => `(tactic| (
++  with_reducible have key := rpw_mstore_vw project vw ?_ ?_ run
++  on_goal 2 =>
++    left; simp only [B256.toNat_add, Nat.lo_eq, v20, v40, v60, v80, va0, Nat.reducePow]; omega
++  on_goal 2 =>
++    left; simp only [B256.toNat_add, Nat.lo_eq, v20, v40, v60, v80, va0, Nat.reducePow]; omega
++  obtain ⟨_, _, vw, run⟩ := key))
++
++set_option hygiene false in
++/-- The `MSTORE` of a new free pointer, keeping `VW`. -/
++macro "vw_mfp" : tactic => `(tactic| (
++  with_reducible have key := rpw_mstore40_vw project vw ?_ run
++  on_goal 2 => omega
++  obtain ⟨_, _, vw, run⟩ := key))
++
++set_option hygiene false in
++/-- The `MLOAD` of the free pointer, keeping `VW`. -/
++macro "vw_ml" : tactic => `(tactic| (
++  obtain ⟨_, _, _, hml, -, vw, run⟩ := rpw_mload_vw project vw run
++  rw [hml (by with_reducible exact v40')] at run))
++
++set_option hygiene false in
++macro "vw_go" : tactic => `(tactic| repeat (first | vd_y | vd_set | vw_mfp | vw_ml | vw_ms))
++
++theorem add_sub_right' (p x : B256) : (p + x) - x = p := by
++  apply B256.toNat_inj
++  have ha := B256.toNat_lt p
++  have hx := B256.toNat_lt x
++  rw [B256.toNat_sub, B256.toNat_add, Nat.lo_eq, Nat.lo_eq]
++  generalize p.toNat = m at *
++  generalize x.toNat = n at *
++  simp only [Nat.reducePow] at *
++  omega
++
++include project in
++/-- OpenZeppelin's `tryRecover(hash, v, r, s)` (entry 235): it returns `(signer, error, arg)`
++from the top; with no error it made a `STATICCALL` to address 1 with 128 bytes of input, the
++signer is the answer's first word, and its address is not zero.  It writes no storage. -/
++theorem rec235_returned (fork : CoveredFork sevm.benvStat.fork) {A B C H ρ p : B256}
++    {R : List B256} {D : Devm} (inv : VPtr M p) (lo : 96 ≤ p.toNat) (hi : p.toNat < 2 ^ 70)
++    (run : SFunc.RunP P cert.prog sevm (St b (A :: B :: C :: H :: ρ :: R) M G) t_4449_c235
++      (.returned D)) :
++    ∃ (b' : Devm) (x err sgn q : B256) (M' : Mem) (G' : Nat),
++      D = St b' (x :: err :: sgn :: R) M' G' ∧ (∀ a, Devm.getStor b' a = Devm.getStor b a) ∧
++      VPtr M' q ∧ 96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 32 ∧
++      (err = 0 → ∃ (bc : Devm) (input out : Bytes),
++        StaticAnswered sevm bc ecrecoverAdr input out ∧ input.length = 128 ∧
++        sgn = answerWord out ∧ sgn.toAdr ≠ 0) := by
++  unfold t_4449_c235 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branch run with ⟨hs, _, run⟩ | ⟨hs, _, run⟩
++  · unfold t_4475_c235 at run
++    vd_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[78]? = some t_4507_c78 from rfl] at entry
++    cases entry
++    unfold t_4507_c78 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, _, _, _, _, rfl, fun _ => rfl, inv, lo, by omega,
++      fun h => absurd h (by decide)⟩
++  · unfold t_4482_c235 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    vd_ml
++    vd_ys
++    obtain ⟨M0, _, vw, run⟩ := rpw_mstore_vw0 project inv lo run
++    clear inv
++    vw_go
++    have hl := vw.read_len
++    obtain ⟨_, step, run⟩ := rpw_next run
++    obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++    obtain ⟨d2, call, run⟩ := rpw_next run
++    obtain ⟨flag, out, post, bound, answered⟩ := ri_staticcall_bounded fork (project call)
++    have h128 : (Bytes.toB256 [160] + p - (p + Bytes.toB256 [32])).toNat = 128 := by
++      rw [B256.toNat_sub, B256.toNat_add, B256.toNat_add, Nat.lo_eq, Nat.lo_eq, Nat.lo_eq, v20,
++        va0]
++      simp only [Nat.reducePow]
++      omega
++    have stor := post.stor
++    have fl := post.flag
++    rw [post.eq_St] at run
++    rw [add_sub_right'] at run
++    have vw2 := vw.reply lo [((p + Bytes.toB256 [32]).toNat,
++      (Bytes.toB256 [160] + p - (p + Bytes.toB256 [32])).toNat),
++      (p.toNat, (Bytes.toB256 [32]).toNat)] out
++    rw [v20] at run
++    clear vw
++    have vw := vw2
++    vd_go
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨hf, _, run⟩
++    · exact (rpw_dead (by decide) dead).elim
++    have f1 : flag = 1 := by
++      rcases fl with fl | fl
++      · rw [fl] at hf
++        exact absurd hf (by decide)
++      · exact fl
++    unfold t_44d3_c235 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    vw_ml
++    vd_ys
++    obtain ⟨_, _, _, -, hw, vw, run⟩ := rpw_mload_vw project vw run
++    have hw' := hw ?_
++    rotate_left
++    · rw [B256.toNat_add, B256.toNat_add, Nat.lo_eq, Nat.lo_eq, v20, not31_toNat]
++      simp only [Nat.reducePow]
++      omega
++    rw [hw'] at run
++    vd_go
++    have hq : (p + Bytes.toB256 [32]).toNat = p.toNat + 32 := by
++      rw [toNat_add_lt (by rw [v20]; omega), v20]
++    rcases rpw_branch run with ⟨hz, _, run⟩ | ⟨hz, _, run⟩
++    · unfold t_44ef_c235 at run
++      vd_go
++      obtain ⟨_, _, entry, run⟩ := rpw_jump run
++      rw [show cert.prog[78]? = some t_4507_c78 from rfl] at entry
++      cases entry
++      unfold t_4507_c78 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      vd_go
++      obtain ⟨_, rfl⟩ := rpw_ret run
++      exact ⟨_, _, _, _, _, _, _, rfl, stor, vw.vptr, by omega, by omega,
++        fun h => absurd h (by decide)⟩
++    · unfold t_44fe_c235 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      vd_go
++      unfold t_4507_c78 at run
++      obtain ⟨_, run⟩ := rpw_dest run
++      vd_go
++      obtain ⟨_, rfl⟩ := rpw_ret run
++      refine ⟨_, _, _, _, _, _, _, rfl, stor, vw.vptr, by omega, by omega, fun _ => ?_⟩
++      have ans := answered f1
++      rw [ecrecoverAdr_eq] at ans
++      exact ⟨_, _, _, ans, by rw [hl, h128], rfl, toAdr_ne_of_mask hz⟩
++
++include project in
++/-- `tryRecover(hash, signature)` (entry 213): a 65-byte signature goes to entry 235; any other
++length is error 2. -/
++theorem rec213_returned (fork : CoveredFork sevm.benvStat.fork) {a1 a2 ρ p : B256}
++    {R : List B256} {D : Devm} (inv : VPtr M p) (lo : 96 ≤ p.toNat) (hi : p.toNat < 2 ^ 70)
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: ρ :: R) M G) t_439a_c213
++      (.returned D)) :
++    ∃ (b' : Devm) (x err sgn q : B256) (M' : Mem) (G' : Nat),
++      D = St b' (x :: err :: sgn :: R) M' G' ∧ (∀ a, Devm.getStor b' a = Devm.getStor b a) ∧
++      VPtr M' q ∧ 96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 32 ∧
++      (err = 0 → ∃ (bc : Devm) (input out : Bytes),
++        StaticAnswered sevm bc ecrecoverAdr input out ∧ input.length = 128 ∧
++        sgn = answerWord out ∧ sgn.toAdr ≠ 0) := by
++  unfold t_439a_c213 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branch run with ⟨h65, _, run⟩ | ⟨h65, _, run⟩
++  · unfold t_43a7_c213 at run
++    vd_go
++    obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_4449_c235) rfl run
++    obtain ⟨b', x, err, sgn, q, M', G', rfl, stor, inv', lo', hi', ok⟩ :=
++      rec235_returned project fork inv lo hi callee
++    unfold t_43c3_c213 at cont
++    obtain ⟨_, cont⟩ := rpw_dest cont
++    clear run
++    have run := cont
++    clear inv
++    have inv := inv'
++    vd_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[76]? = some t_43dc_c76 from rfl] at entry
++    cases entry
++    unfold t_43dc_c76 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, _, _, _, _, rfl, stor, inv, lo', hi', ok⟩
++  · unfold t_43d1_c213 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    unfold t_43dc_c76 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, _, _, _, _, rfl, fun _ => rfl, inv, lo, by omega,
++      fun h => absurd h (by decide)⟩
++
++theorem b0a_eq : Bytes.toB256 [0x0a] = 10 := by decide
++theorem b0b_eq : Bytes.toB256 [0x0b] = 11 := by decide
++theorem b0f_eq : Bytes.toB256 [0x0f] = 15 := by decide
++
++include project in
++/-- `_prove(id, signature)` (entry 152). -/
++theorem prove152_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    {len st id ρ p : B256} {R : List B256} {D : Devm} (inv : VPtr M p) (lo : 96 ≤ p.toNat)
++    (hi : p.toNat < 2 ^ 64) (hlen : len.toNat < 2 ^ 64)
++    (run : SFunc.RunP P cert.prog sevm (St b (len :: st :: id :: ρ :: R) M G) t_3bd6_c152
++      (.returned D)) :
++    ProveFacts sevm b id := by
++  unfold t_3bd6_c152 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  rw [v00, v20, v40] at run
++  obtain ⟨inv1, hk⟩ := inv.scratch id (Bytes.toB256 [0x0b])
++  rw [hk, b0b_eq] at run
++  clear inv
++  have inv := inv1
++  vd_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨hstmt, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3c06_c152 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_3f03_c156) rfl run
++  obtain ⟨b1, w1, q1, M1, _, rfl, stor1, inv1, lo1, hi1⟩ :=
++    acct156_returned project fork hrep inv lo hi callee
++  unfold t_3c14_c152 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run inv
++  have run := cont
++  have inv := inv1
++  vd_go
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_189c_c115) rfl run
++  obtain ⟨w2, q2, M2, _, rfl, inv2, lo2, hi2⟩ :=
++    dig115_returned project fork inv lo1 (by omega) callee2
++  unfold t_3c29_c152 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run inv
++  have run := cont2
++  have inv := inv2
++  vd_go
++  have hc := rpw_calldatacopy_vp project inv ?_ run
++  rotate_left
++  · simp only [B256.toNat_add, Nat.lo_eq, v20, Nat.reducePow]; omega
++  obtain ⟨_, _, inv', run⟩ := hc
++  clear inv
++  have inv := inv'
++  vd_go
++  have hp3 : (q2 + (Bytes.toB256 [32] + (Bytes.toB256 [31] + len) / Bytes.toB256 [32] *
++      Bytes.toB256 [32])).toNat ≤ q2.toNat + len.toNat + 63 ∧
++      q2.toNat ≤ (q2 + (Bytes.toB256 [32] + (Bytes.toB256 [31] + len) / Bytes.toB256 [32] *
++      Bytes.toB256 [32])).toNat := by
++    rw [B256.toNat_add, B256.toNat_add, B256.toNat_mul, B256.toNat_div (by decide),
++      B256.toNat_add]
++    simp only [Nat.lo_eq, v20, show (Bytes.toB256 [31]).toNat = 31 from by decide,
++      Nat.reducePow]
++    omega
++  obtain ⟨_, D3, callee3, cont3⟩ := rpw_callRet (g := t_439a_c213) rfl run
++  obtain ⟨b3, x3, err, sgn, q3, M3, _, rfl, stor3, inv3, lo3, hi3, ok⟩ :=
++    rec213_returned project fork inv (by omega) (by omega) callee3
++  unfold t_3c6c_c152 at cont3
++  obtain ⟨_, cont3⟩ := rpw_dest cont3
++  clear run inv
++  have run := cont3
++  have inv := inv3
++  vd_go
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_3c7e_c152 at run
++    vd_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[214]? = some t_49de_c214 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  unfold t_3c85_c152 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  · have e0 : err = 0 := by
++      rw [show Bytes.toB256 [] = (0 : B256) from by decide] at z
++      by_contra hne
++      exact ((eqCheck_zero_iff _).mp z) ((eqCheck_zero_iff _).mpr hne)
++    obtain ⟨bc, input, out, ans, ilen, hsg, nz0⟩ := ok e0
++    unfold t_3c8d_c152 at run
++    vd_ys
++    unfold t_3ca0_c72 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨heq, _, run⟩
++    · exact (rpw_dead (by decide) dead).elim
++    have e1 := eq_of_eqCheck ((eqCheck2_ne_zero _).mp heq)
++    simp only [getStorVal_of_stor stor3, getStorVal_of_stor stor1, afterSload_getStorVal,
++      b0f_eq] at e1
++    rw [and_mask_eq, mask160_eq_ff20, ff20_and_word] at e1
++    have e2 := congrArg B256.toAdr e1
++    rw [toAdr_toB256, toAdr_toB256] at e2
++    rw [b0a_eq] at hstmt
++    refine ⟨hstmt, bc, input, out, ans, ilen, ?_, ?_⟩
++    · rw [← hsg]
++      exact e2.symm
++    · show (b.getStorVal sevm.currentTarget 15).toAdr ≠ 0
++      rw [e2]
++      exact nz0
++  · rw [show cert.prog[72]? = some t_3ca0_c72 from rfl] at entry
++    cases entry
++    unfold t_3ca0_c72 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨h, _, run⟩
++    · exact (rpw_dead (by decide) dead).elim
++    exact (h ((eqCheck_zero_iff _).mpr nz)).elim
++
++include project in
++/-- The tail of `proveVerdict`'s status checks (entry 27), then `_prove`. -/
++theorem body27_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    {c s len st id ρ p : B256} {R : List B256} {D : Devm} (inv : VPtr M p)
++    (lo : 96 ≤ p.toNat) (hi : p.toNat < 2 ^ 64) (hlen : len.toNat < 2 ^ 64)
++    (run : SFunc.RunP P cert.prog sevm (St b (c :: s :: len :: st :: id :: ρ :: R) M G)
++      t_1a9a_c27 (.returned D)) :
++    ProveFacts sevm b id := by
++  unfold t_1a9a_c27 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_1ab8_c27 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, D1, callee, -⟩ := rpw_callRet (g := t_3bd6_c152) rfl run
++  exact prove152_returned project fork hrep inv lo hi hlen callee
++
++include project in
++/-- The middle of `proveVerdict`'s status checks (entry 26). -/
++theorem body26_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    {c s len st id ρ p : B256} {R : List B256} {D : Devm} (inv : VPtr M p)
++    (lo : 96 ≤ p.toNat) (hi : p.toNat < 2 ^ 64) (hlen : len.toNat < 2 ^ 64)
++    (run : SFunc.RunP P cert.prog sevm (St b (c :: s :: len :: st :: id :: ρ :: R) M G)
++      t_1a7e_c26 (.returned D)) :
++    ProveFacts sevm b id := by
++  unfold t_1a7e_c26 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  · unfold t_1a84_c26 at run
++    vd_go
++    rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++    · unfold t_1a91_c26 at run
++      vd_go
++      obtain ⟨_, _, entry, run⟩ := rpw_jump run
++      rw [show cert.prog[151]? = some t_49de_c214 from rfl] at entry
++      cases entry
++      exact (rpw_dead (by decide) run).elim
++    unfold t_1a98_c26 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    exact body27_returned project fork hrep inv lo hi hlen run
++  · rw [show cert.prog[27]? = some t_1a9a_c27 from rfl] at entry
++    cases entry
++    exact body27_returned project fork hrep inv lo hi hlen run
++
++include project in
++/-- `proveVerdict`'s body (entry 106): the task's status checks, then `_prove`. -/
++theorem body106_returned (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    {len st id ρ : B256} {R : List B256} {D : Devm} (hlen : len.toNat < 2 ^ 64)
++    (run : SFunc.RunP P cert.prog sevm (St b (len :: st :: id :: ρ :: R) freeMem G) t_1a32_c106
++      (.returned D)) :
++    ProveFacts sevm b id := by
++  have inv := VPtr.empty_free
++  unfold t_1a32_c106 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  apply ProveFacts.of_afterSload
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_1a5a_c106 at run
++    vd_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[196]? = some t_49de_c214 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  unfold t_1a61_c106 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  · unfold t_1a68_c106 at run
++    vd_go
++    rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++    · unfold t_1a75_c106 at run
++      vd_go
++      obtain ⟨_, _, entry, run⟩ := rpw_jump run
++      rw [show cert.prog[197]? = some t_49de_c214 from rfl] at entry
++      cases entry
++      exact (rpw_dead (by decide) run).elim
++    unfold t_1a7c_c106 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_go
++    exact body26_returned project fork hrep inv (by decide) (by decide) hlen run
++  · rw [show cert.prog[26]? = some t_1a7e_c26 from rfl] at entry
++    cases entry
++    exact body26_returned project fork hrep inv (by decide) (by decide) hlen run
++
++include project in
++theorem proveVerdict_entry (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    (run : SFunc.RunP P cert.prog sevm (St b [proveVerdictSelector] freeMem G) t_06a3_c283 o) :
++    ProveFacts sevm b (Sevm.argWord sevm 0) := by
++  unfold t_06a3_c283 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [105, 179]) (g := t_4987_c105) (by decide +kernel) rfl (by decide) run
++  obtain ⟨len, st, _, rfl, hlen⟩ := dec105_returned project fork callee
++  unfold t_06b1_c283 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D, callee, -⟩ :=
++    rpw_callOver (S' := [106, 26, 27, 151, 152, 196, 197, 72, 115, 156, 213, 214, 112, 40, 74,
++      157, 217, 76, 235, 177, 182, 199, 78, 6]) (g := t_1a32_c106) (by decide +kernel) rfl
++      (by decide) run
++  exact body106_returned project fork hrep hlen callee
++
++include project in
++/-- The reentrancy guard's entry (entry 180): slot 0 is not 2, then slot 0 becomes 2. -/
++theorem guard180_returned (fork : CoveredFork sevm.benvStat.fork) {ρ : B256} {R : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (ρ :: R) M G) t_2dcc_c180 (.returned D)) :
++    ∃ G', D = St (afterSstore sevm (afterSload sevm b 0) 0 2) R M G' := by
++  unfold t_2dcc_c180 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_2dee_c180 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sstoreH_covered fork (project step)
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++/-- `gradeWithVerdict`'s body (entry 117) up to `_prove`: the guard, the status check, then
++`_prove`. -/
++theorem body117_prove (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    {len st dec id ρ : B256} {R : List B256} {D : Devm} (hlen : len.toNat < 2 ^ 64)
++    (run : SFunc.RunP P cert.prog sevm (St b (len :: st :: dec :: id :: ρ :: R) freeMem G)
++      t_129e_c117 (.returned D)) :
++    ProveFacts sevm (afterSstore sevm (afterSload sevm b 0) 0 2) id := by
++  have inv := VPtr.empty_free
++  unfold t_129e_c117 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_2dcc_c180) rfl run
++  obtain ⟨_, rfl⟩ := guard180_returned project fork callee
++  unfold t_12a6_c117 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_go
++  apply ProveFacts.of_afterSload
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_12cd_c117 at run
++    vd_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[200]? = some t_49de_c214 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  unfold t_12d4_c117 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_12f2_c117 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_go
++  obtain ⟨_, D2, callee2, -⟩ := rpw_callRet (g := t_3bd6_c152) rfl run
++  exact prove152_returned project fork hrep inv (by decide) (by decide) hlen callee2
++
++include project in
++theorem gradeWithVerdict_entry (fork : CoveredFork sevm.benvStat.fork)
++    (hrep : ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    (run : SFunc.RunP P cert.prog sevm (St b [gradeWithVerdictSelector] freeMem G) t_04e1_c294 o) :
++    ProveFacts sevm (afterSstore sevm (afterSload sevm b 0) 0 2) (Sevm.argWord sevm 0) := by
++  unfold t_04e1_c294 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [116, 179]) (g := t_4885_c116) (by decide +kernel) rfl (by decide) run
++  obtain ⟨len, st, _, rfl, hlen⟩ := dec116_returned project fork callee
++  unfold t_04ef_c294 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D, callee, -⟩ :=
++    rpw_callOver (S' := [117, 19, 152, 180, 195, 200, 72, 115, 156, 213, 214, 73, 138, 147, 150,
++      190, 229, 112, 40, 74, 157, 217, 76, 235, 55, 144, 165, 6, 71, 145, 69, 70, 153, 175, 183,
++      226, 227, 228, 177, 182, 199, 78, 81, 212, 216, 222, 178, 184, 238]) (g := t_129e_c117)
++      (by decide +kernel) rfl (by decide) run
++  exact body117_prove project fork hrep hlen callee
++
++end Walks2
++
++/-! ## The theorems -/
++
++/-- **Proving a verdict.**  If a run of the board's deployed bytes with selector
++`proveVerdict(uint256,bytes)` succeeds, the task's statement hash in the frame's starting storage is
++not zero, and a static call to the ecrecover precompile (address 1) with 128 bytes of input was
++answered with a first word whose address is the board's verdict signer in the frame's starting
++storage, which is not the zero address. -/
++theorem proveVerdict_requires_signer {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = proveVerdictSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200) :
++    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
++      ∃ (b : Devm) (input out : Bytes), StaticAnswered F.sevm b ecrecoverAdr input out ∧
++        input.length = 128 ∧ (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
++        verdictSignerIn F.sevm F.devm ≠ 0 := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_proveVerdict pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  exact proveVerdict_entry (fun h => StepIn.toRun h) fork hrepS run
++
++/-- **Grading with a verdict.**  If a run of the board's deployed bytes with selector
++`gradeWithVerdict(uint256,uint256,bytes)` succeeds, the task's statement hash in the frame's starting
++storage is not zero, and a static call to the ecrecover precompile (address 1) with 128 bytes of
++input was answered with a first word whose address is the board's verdict signer in the frame's
++starting storage, which is not the zero address.  `_prove` runs after the reentrancy guard writes
++slot 0; `apart` says the task's statement slot is not slot 0. -/
++theorem gradeWithVerdict_requires_signer {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
++    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200)
++    (apart : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) :
++    statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
++      ∃ (b : Devm) (input out : Bytes), StaticAnswered F.sevm b ecrecoverAdr input out ∧
++        input.length = 128 ∧ (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
++        verdictSignerIn F.sevm F.devm ≠ 0 := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_gradeWithVerdict pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  obtain ⟨outcome, run⟩ := atEntry.placed.sourceRunH cert_check (atEntry.exn_eq.trans success)
++    (by rw [atEntry.sevm_eq]; exact neutral.stateGas)
++  rw [atEntry.tree, state, atEntry.sevm_eq] at run
++  have f := gradeWithVerdict_entry (fun h => StepIn.toRun h) fork hrepS run
++  exact ProveFacts.of_afterSload (ProveFacts.of_sstore (Ne.symm apart) (by decide) f)
++
++end Blanc.Lift.BrainChain.V370.Board
+diff --git a/Blanc/Lift/BrainChain/V370/Board/VerdictGrade.lean b/Blanc/Lift/BrainChain/V370/Board/VerdictGrade.lean
+new file mode 100644
+index 0000000..ed95007
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/V370/Board/VerdictGrade.lean
+@@ -0,0 +1,994 @@
++import Blanc.Lift.BrainChain.V370.Board.Verdict
++
++/-!
++# TaskBoard: grading a rule-graded task
++
++`_grade(id, decisionId)` (entry 195) consumes the DecisionLog decision, stores the task's accepted
++flag in word 1 of its record and, when that flag is set, runs `_requireVerdict` (entry 147), which
++reverts on a task with a statement hash whose verified flag (byte 1 of word 11) is clear.  This file
++walks `grade(uint256,uint256)` from pc 0 to its final `STOP` inside a successful run.  Memory is kept
++only as `Mem.Wf`: no fact here depends on memory contents beyond the mapping-slot hashes.
++-/
++
++namespace Blanc.Lift.BrainChain.V370.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.BrainChain.V370.Board.VerdictKit
++
++/-- The DecisionLog decision `dec`'s used flag: `decisionUsed[dec]`, the mapping at slot 13. -/
++def usedSlot (dec : B256) : B256 := (dec.toBytes ++ (13 : B256).toBytes).keccak
++
++/-- Byte 1 of a task's word 11: the verified flag `_prove` sets. -/
++def verifiedOf (w : B256) : B256 := 0xff &&& (w / 0x100)
++
++/-- Byte 25 of a task's word 1: the accepted flag. -/
++def acceptedByteOf (w : B256) : B256 := 0xff &&& (w / 0x100000000000000000000000000000000000000000000000000)
++
++/-! ## Word and slot facts -/
++
++theorem nat_or_or_shiftLeft (a b c d k : Nat) :
++    ((a <<< k ||| b) ||| (c <<< k ||| d)) = ((a ||| c) <<< k) ||| (b ||| d) := by
++  apply Nat.eq_of_testBit_eq
++  intro i
++  simp only [Nat.testBit_or, Nat.testBit_shiftLeft]
++  generalize decide (i ≥ k) = p
++  generalize a.testBit (i - k) = x1
++  generalize c.testBit (i - k) = x2
++  generalize b.testBit i = x3
++  generalize d.testBit i = x4
++  cases p <;> cases x1 <;> cases x2 <;> cases x3 <;> cases x4 <;> rfl
++
++theorem b128_toNat_or (x y : B128) : (x ||| y).toNat = x.toNat ||| y.toNat := by
++  show ((x.1 ||| y.1).toNat <<< 64) ||| (x.2 ||| y.2).toNat = _
++  rw [UInt64.toNat_or, UInt64.toNat_or]
++  exact (nat_or_or_shiftLeft _ _ _ _ _).symm
++
++theorem b256_toNat_or (x y : B256) : (x ||| y).toNat = x.toNat ||| y.toNat := by
++  show ((x.1 ||| y.1).toNat <<< 128) ||| (x.2 ||| y.2).toNat = _
++  rw [b128_toNat_or, b128_toNat_or]
++  exact (nat_or_or_shiftLeft _ _ _ _ _).symm
++
++theorem nat_keep25 (n : Nat) :
++    255 &&& ((2 ^ 194 ||| ((2 ^ 256 - 1 - 255 * 2 ^ 192) &&& n)) / 2 ^ 200) =
++      255 &&& (n / 2 ^ 200) := by
++  apply Nat.eq_of_testBit_eq
++  intro i
++  simp only [Nat.testBit_and, Nat.testBit_div_two_pow, Nat.testBit_or]
++  by_cases hi : i < 8
++  · have h1 : ∀ j, j < 8 → (2 ^ 194 : Nat).testBit (j + 200) = false ∧
++        (2 ^ 256 - 1 - 255 * 2 ^ 192 : Nat).testBit (j + 200) = true := by decide
++    obtain ⟨e1, e2⟩ := h1 i hi
++    rw [e1, e2]
++    simp only [Bool.false_or, Bool.true_and]
++  · have h255 : (255 : Nat).testBit i = false :=
++      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 255 < 2 ^ 8)
++        (Nat.pow_le_pow_right (by decide) (by omega)))
++    rw [h255]
++    simp only [Bool.false_and]
++
++/-- Writing status 4 into byte 24 keeps byte 25. -/
++theorem keep_accepted (w : B256) :
++    acceptedByteOf (Bytes.toB256 [1] <<< (Bytes.toB256 [194]).toNat |||
++      ~~~(Bytes.toB256 [255] <<< (Bytes.toB256 [192]).toNat) &&& w) = acceptedByteOf w := by
++  apply B256.toNat_inj
++  unfold acceptedByteOf
++  rw [B256.toNat_and, B256.toNat_and, B256.toNat_div (by decide), B256.toNat_div (by decide),
++    b256_toNat_or, B256.toNat_and,
++    show (Bytes.toB256 [1] <<< (Bytes.toB256 [194]).toNat).toNat = 2 ^ 194 from by decide,
++    show (~~~(Bytes.toB256 [255] <<< (Bytes.toB256 [192]).toNat)).toNat =
++      2 ^ 256 - 1 - 255 * 2 ^ 192 from by decide,
++    show (0xff : B256).toNat = 255 from by decide,
++    show (0x100000000000000000000000000000000000000000000000000 : B256).toNat = 2 ^ 200 from by
++      decide]
++  exact nat_keep25 _
++
++theorem accepted_of_test (w : B256) :
++    w / Bytes.toB256 [1] <<< (Bytes.toB256 [200]).toNat &&& Bytes.toB256 [255] =
++      acceptedByteOf w := by
++  apply B256.toNat_inj
++  unfold acceptedByteOf
++  rw [B256.toNat_and, B256.toNat_and, B256.toNat_div (by decide), B256.toNat_div (by decide),
++    show (Bytes.toB256 [1] <<< (Bytes.toB256 [200]).toNat).toNat = 2 ^ 200 from by decide,
++    show (0x100000000000000000000000000000000000000000000000000 : B256).toNat = 2 ^ 200 from by
++      decide,
++    show (Bytes.toB256 [255]).toNat = 255 from by decide,
++    show (0xff : B256).toNat = 255 from by decide, Nat.land_comm]
++
++theorem slot_ne (x : B256) {m n : B256} (h : m.toNat ≠ n.toNat) (hm : m.toNat < 2 ^ 64)
++    (hn : n.toNat < 2 ^ 64) : x + m ≠ x + n := by
++  intro e
++  have e' := congrArg B256.toNat e
++  rw [B256.toNat_add, B256.toNat_add, Nat.lo_eq, Nat.lo_eq] at e'
++  have hx := B256.toNat_lt x
++  generalize x.toNat = a at *
++  generalize m.toNat = b at *
++  generalize n.toNat = c at *
++  simp only [Nat.reducePow] at hx e' hm hn
++  omega
++
++/-- Record words `x + m` and `x + n` for distinct small offsets are distinct slots. -/
++macro "slot_ne" : tactic => `(tactic| (apply slot_ne <;> decide))
++
++theorem sv_ne {sevm : Sevm} {b : Devm} {k v x : B256} (h : x ≠ k) :
++    (afterSstore sevm b k v).getStorVal sevm.currentTarget x = b.getStorVal sevm.currentTarget x := by
++  show (Devm.getStor _ _).get x = (Devm.getStor _ _).get x
++  rw [afterSstore_getStor_self, Stor.get_set_ne _ (Ne.symm h)]
++
++theorem sv_self {sevm : Sevm} {b : Devm} {k v : B256} :
++    (afterSstore sevm b k v).getStorVal sevm.currentTarget k = v := by
++  show (Devm.getStor _ _).get k = v
++  rw [afterSstore_getStor_self, Stor.get_set_self]
++
++theorem sv_load {sevm : Sevm} {b : Devm} {k x : B256} :
++    (afterSload sevm b k).getStorVal sevm.currentTarget x = b.getStorVal sevm.currentTarget x :=
++  afterSload_getStorVal ..
++
++theorem sv_log {b : Devm} {L : Log} {a : Adr} {x : B256} :
++    (b.addLog L).getStorVal a x = b.getStorVal a x := rfl
++
++theorem rpw_stop {P : Sevm → Devm → Ninst → Devm → Prop} {fs : List SFunc} {sevm : Sevm}
++    {d post : Devm} (run : SFunc.RunP P fs sevm d (.last .stop) (.halted post)) : post = d := by
++  cases run with
++  | last h =>
++    simp only [Linst.Run, Linst.run, Except.ok.injEq] at h
++    exact h.symm
++
++section GradeWalks
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {o : Outcome}
++
++include project in
++theorem val178_returned {x ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: R) M G) t_4656_c178
++      (.returned D)) : ∃ G', D = St b R M G' := by
++  unfold t_4656_c178 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry
++  cases entry
++  unfold t_0a26_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem val184_returned {x ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: R) M G) t_48d3_c184
++      (.returned D)) : ∃ G', D = St b R M G' := by
++  unfold t_48d3_c184 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨_, g, _, entry, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry
++  cases entry
++  unfold t_0a26_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem chk222_returned {x ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: R) M G) t_5027_c222
++      (.returned D)) : ∃ G', D = St b R M G' := by
++  unfold t_5027_c222 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · unfold t_5030_c222 at run
++    vd_ys
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[238]? = some t_49de_c238 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry
++  cases entry
++  unfold t_0a26_c6 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, rfl⟩
++
++include project in
++theorem dec183_returned (fork : CoveredFork sevm.benvStat.fork) {a1 a2 ρ : B256} {R : List B256}
++    {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: ρ :: R) M G) t_4ed8_c183
++      (.returned D)) : ∃ (w : B256) (M' : Mem) (G' : Nat), D = St b (w :: R) M' G' ∧ Mem.Wf M' := by
++  unfold t_4ed8_c183 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4ee8_c183 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_472f_c182) rfl run
++  obtain ⟨_, rfl⟩ := val182_returned project fork callee
++  unfold t_2e59_c56 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  ag_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, wf⟩
++
++include project in
++theorem dec153_returned {a1 a2 ρ : B256} {R : List B256}
++    {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: ρ :: R) M G) t_4ddf_c153
++      (.returned D)) : ∃ (w : B256) (M' : Mem) (G' : Nat), D = St b (w :: R) M' G' ∧ Mem.Wf M' := by
++  unfold t_4ddf_c153 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4def_c153 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, wf⟩
++
++include project in
++theorem enc175_returned {a1 a2 a3 ρ : B256}
++    {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: a3 :: ρ :: R) M G) t_5155_c175
++      (.returned D)) : ∃ (w : B256) (M' : Mem) (G' : Nat), D = St b (w :: R) M' G' ∧ Mem.Wf M' := by
++  unfold t_5155_c175 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_5027_c222) rfl run
++  obtain ⟨_, rfl⟩ := chk222_returned project callee
++  unfold t_5050_c175 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  ag_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, wf⟩
++
++include project in
++theorem dec226_returned {a1 a2 ρ : B256} {R : List B256}
++    {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: ρ :: R) M G) t_50b7_c226
++      (.returned D)) : ∃ (w : B256) (M' : Mem) (G' : Nat), D = St b (w :: R) M' G' ∧ Mem.Wf M' := by
++  unfold t_50b7_c226 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_50c7_c226 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_50f5_c226 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_5106_c226 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_48d3_c184) rfl run
++  obtain ⟨_, rfl⟩ := val184_returned project callee
++  unfold t_5136_c226 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  ag_go
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_4656_c178) rfl run
++  obtain ⟨_, rfl⟩ := val178_returned project callee2
++  unfold t_5149_c226 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run
++  have run := cont2
++  ag_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, wf⟩
++
++include project in
++theorem sub144_returned {x y ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (x :: y :: ρ :: R) M G) t_4d5e_c144
++      (.returned D)) : ∃ (w : B256) (G' : Nat), D = St b (w :: R) M G' := by
++  unfold t_4d5e_c144 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · unfold t_4d77_c144 at run
++    vd_ys
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[212]? = some t_4d4a_c212 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[81]? = some t_47ff_c81 from rfl] at entry
++  cases entry
++  unfold t_47ff_c81 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, rfl⟩
++
++include project in
++theorem add145_returned {x y ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (x :: y :: ρ :: R) M G) t_4d7e_c145
++      (.returned D)) : ∃ (w : B256) (G' : Nat), D = St b (w :: R) M G' := by
++  unfold t_4d7e_c145 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · unfold t_4d97_c145 at run
++    vd_ys
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[212]? = some t_4d4a_c212 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[81]? = some t_47ff_c81 from rfl] at entry
++  cases entry
++  unfold t_47ff_c81 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, rfl⟩
++
++include project in
++theorem add165_returned {x y ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (x :: y :: ρ :: R) M G) t_4fbe_c165
++      (.returned D)) : ∃ (w : B256) (G' : Nat), D = St b (w :: R) M G' := by
++  unfold t_4fbe_c165 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  · unfold t_4fca_c165 at run
++    vd_ys
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[216]? = some t_4d4a_c216 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  rw [show cert.prog[40]? = some t_2515_c40 from rfl] at entry
++  cases entry
++  unfold t_2515_c40 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, rfl⟩
++
++include project in
++/-- Entry 150: the board's paused time, read from slots 5 and 6. -/
++theorem paused150_returned (fork : CoveredFork sevm.benvStat.fork) {ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (ρ :: R) M G) t_403b_c150 (.returned D)) :
++    ∃ (b' : Devm) (w : B256) (G' : Nat), D = St b' (w :: R) M G' ∧
++      ∀ a, Devm.getStor b' a = Devm.getStor b a := by
++  unfold t_403b_c150 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_404f_c150 at run
++    ag_go
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    exact ⟨_, _, _, rfl, fun a => by simp only [afterSload_getStor]⟩
++  unfold t_405e_c150 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_4d7e_c145) rfl run
++  obtain ⟨_, _, rfl⟩ := add145_returned project callee
++  unfold t_4083_c150 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  ag_go
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_4d5e_c144) rfl run
++  obtain ⟨_, _, rfl⟩ := sub144_returned project callee2
++  unfold t_408d_c150 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run
++  have run := cont2
++  ag_go
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, _, rfl, fun a => by simp only [afterSload_getStor]⟩
++
++include project in
++theorem win55_returned {x y z a1 a2 a3 ρ : B256}
++    {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (x :: y :: z :: a1 :: a2 :: a3 :: ρ :: R) M G)
++      t_2e38_c55 (.returned D)) : ∃ (w : B256) (G' : Nat), D = St b (w :: R) M G' := by
++  unfold t_2e38_c55 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_4fbe_c165) rfl run
++  obtain ⟨_, _, rfl⟩ := add165_returned project callee
++  unfold t_2e4b_c55 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_ys
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_4fbe_c165) rfl run
++  obtain ⟨_, _, rfl⟩ := add165_returned project callee2
++  unfold t_2e55_c55 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run
++  have run := cont2
++  vd_ys
++  unfold t_2e59_c56 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  exact ⟨_, _, rfl⟩
++
++include project in
++/-- Entry 138: the end of a task's grading window. -/
++theorem window138_returned (fork : CoveredFork sevm.benvStat.fork) {a1 a2 a3 ρ : B256}
++    {R : List B256} {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: a3 :: ρ :: R) M G) t_2df4_c138
++      (.returned D)) :
++    ∃ (b' : Devm) (w : B256) (G' : Nat), D = St b' (w :: R) M G' ∧
++      ∀ a, Devm.getStor b' a = Devm.getStor b a := by
++  unfold t_2df4_c138 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_403b_c150) rfl run
++  obtain ⟨b1, _, _, rfl, stor1⟩ := paused150_returned project fork callee
++  unfold t_2e0e_c138 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_ys
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_4d5e_c144) rfl run
++  obtain ⟨_, _, rfl⟩ := sub144_returned project callee2
++  unfold t_2e18_c138 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run
++  have run := cont2
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_2e2e_c138 at run
++    vd_ys
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[55]? = some t_2e38_c55 from rfl] at entry
++    cases entry
++    obtain ⟨_, _, rfl⟩ := win55_returned project run
++    exact ⟨_, _, _, rfl, fun a => by rw [stor1, afterSload_getStor]⟩
++  · unfold t_2e36_c138 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    obtain ⟨_, _, rfl⟩ := win55_returned project run
++    exact ⟨_, _, _, rfl, fun a => by rw [stor1, afterSload_getStor]⟩
++
++theorem bff_eq : Bytes.toB256 [0xff] = 0xff := by decide
++theorem b100_eq : Bytes.toB256 [0x01, 0x00] = 0x100 := by decide
++
++include project in
++/-- `_requireVerdict` (entry 147) on the record at `x`: a statement hash (word 10) needs the verified
++flag (byte 1 of word 11). -/
++theorem verdict147_checked (fork : CoveredFork sevm.benvStat.fork) {x ρ : B256} {R : List B256}
++    {D : Devm} (run : SFunc.RunP P cert.prog sevm (St b (x :: ρ :: R) M G) t_3b9b_c147
++      (.returned D)) :
++    ∃ (b' : Devm) (G' : Nat), D = St b' R M G' ∧ (∀ a, Devm.getStor b' a = Devm.getStor b a) ∧
++      (b.getStorVal sevm.currentTarget (x + 10) ≠ 0 →
++        verifiedOf (b.getStorVal sevm.currentTarget (x + 11)) ≠ 0) := by
++  unfold t_3b9b_c147 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  · unfold t_3ba9_c147 at run
++    vd_ys
++    unfold t_3bb8_c71 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨v, g6, _, entry6, run⟩
++    · exact (rpw_dead (by decide) dead).elim
++    rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry6
++    cases entry6
++    unfold t_0a26_c6 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    refine ⟨_, _, rfl, fun a => by simp only [afterSload_getStor], fun _ => ?_⟩
++    have v' := (eqCheck2_ne_zero _).mp v
++    rw [afterSload_getStorVal, b0b_eq, bff_eq, b100_eq] at v'
++    exact v'
++  · rw [show cert.prog[71]? = some t_3bb8_c71 from rfl] at entry
++    cases entry
++    unfold t_3bb8_c71 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    rcases rpw_branchTo run with ⟨_, _, dead⟩ | ⟨v, g6, _, entry6, run⟩
++    · exact (rpw_dead (by decide) dead).elim
++    rw [show cert.prog[6]? = some t_0a26_c6 from rfl] at entry6
++    cases entry6
++    unfold t_0a26_c6 at run
++    obtain ⟨_, run⟩ := rpw_dest run
++    vd_ys
++    obtain ⟨_, rfl⟩ := rpw_ret run
++    refine ⟨_, _, rfl, fun a => by simp only [afterSload_getStor], fun h => ?_⟩
++    rw [b0a_eq] at nz
++    exact absurd ((eqCheck_zero_iff _).mpr h) nz
++
++include project in
++/-- The tail of `_consume` (entry 70): the DecisionLog freshness call, then the used flag. -/
++theorem consume70_returned (fork : CoveredFork sevm.benvStat.fork)
++    {c u v a1 a2 a3 a4 ρ : B256} {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm (St b (c :: u :: v :: a1 :: a2 :: a3 :: a4 :: ρ :: R) M G)
++      t_3aae_c70 (.returned D)) :
++    ∃ (b' : Devm) (w : B256) (M' : Mem) (G' : Nat), D = St b' (w :: R) M' G' ∧ Mem.Wf M' ∧
++      ∀ k, k ≠ usedSlot a4 → b'.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k := by
++  unfold t_3aae_c70 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3acc_c70 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_5155_c175) rfl run
++  obtain ⟨_, M1, _, rfl, wf1⟩ := enc175_returned project wf callee
++  unfold t_3b1c_c70 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run wf
++  have run := cont
++  have wf := wf1
++  ag_go
++  obtain ⟨d2, flag2, _, wf2, stor2, -, run⟩ := rpw_staticcall_wf project fork wf run
++  clear wf
++  have wf := wf2
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3b37_c70 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_4ddf_c153) rfl run
++  obtain ⟨_, M2, _, rfl, wf2⟩ := dec153_returned project wf callee2
++  unfold t_3b5b_c70 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run wf
++  have run := cont2
++  have wf := wf2
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3b79_c70 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  rw [v00, v20, v40] at run
++  obtain ⟨wfk, hk⟩ := wf_scratch wf a4 (Bytes.toB256 [0x0d])
++  rw [hk, show Bytes.toB256 [0x0d] = (13 : B256) from by decide] at run
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sstoreH_covered fork (project step)
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  refine ⟨_, _, _, _, rfl, wfk, fun k hk => ?_⟩
++  unfold usedSlot at hk
++  show (Devm.getStor _ _).get k = (Devm.getStor _ _).get k
++  rw [afterSstore_getStor_self, Stor.get_set_ne _ (Ne.symm hk), afterSload_getStor, stor2]
++
++include project in
++theorem consume69_returned (fork : CoveredFork sevm.benvStat.fork)
++    {c u v a1 a2 a3 a4 ρ : B256} {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm (St b (c :: u :: v :: a1 :: a2 :: a3 :: a4 :: ρ :: R) M G)
++      t_3a8e_c69 (.returned D)) :
++    ∃ (b' : Devm) (w : B256) (M' : Mem) (G' : Nat), D = St b' (w :: R) M' G' ∧ Mem.Wf M' ∧
++      ∀ k, k ≠ usedSlot a4 → b'.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k := by
++  unfold t_3a8e_c69 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  · unfold t_3a94_c69 at run
++    ag_go
++    exact consume70_returned project fork wf run
++  · rw [show cert.prog[70]? = some t_3aae_c70 from rfl] at entry
++    cases entry
++    exact consume70_returned project fork wf run
++
++include project in
++/-- `_consume` (entry 190): the DecisionLog checks, then `decisionUsed[dec] = true`. -/
++theorem consume190_returned (fork : CoveredFork sevm.benvStat.fork) {a1 a2 a3 a4 ρ : B256}
++    {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm (St b (a1 :: a2 :: a3 :: a4 :: ρ :: R) M G) t_388b_c190
++      (.returned D)) :
++    ∃ (b' : Devm) (w : B256) (M' : Mem) (G' : Nat), D = St b' (w :: R) M' G' ∧ Mem.Wf M' ∧
++      ∀ k, k ≠ usedSlot a4 → b'.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k := by
++  unfold t_388b_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨d2, flag, _, wf2, stor2, -, run⟩ := rpw_staticcall_wf project fork wf run
++  clear wf
++  have wf := wf2
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3918_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_4ed8_c183) rfl run
++  obtain ⟨_, M1, _, rfl, wf1⟩ := dec183_returned project fork wf callee
++  unfold t_393c_c190 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run wf
++  have run := cont
++  have wf := wf1
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_396d_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_399c_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨d3, flag3, _, wf3, stor3, -, run⟩ := rpw_staticcall_wf project fork wf run
++  clear wf
++  have wf := wf3
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_39ff_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_50b7_c226) rfl run
++  obtain ⟨_, M2, _, rfl, wf2⟩ := dec226_returned project wf callee2
++  unfold t_3a23_c190 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run wf
++  have run := cont2
++  have wf := wf2
++  ag_go
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_3a63_c190 at run
++    ag_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[227]? = some t_49de_c227 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  unfold t_3a6a_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_3a76_c190 at run
++    ag_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[228]? = some t_49de_c228 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  unfold t_3a7d_c190 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branchTo run with ⟨z, _, run⟩ | ⟨nz, g, _, entry, run⟩
++  all_goals first
++    | (unfold t_3a85_c190 at run; ag_go)
++    | (rw [show cert.prog[69]? = some t_3a8e_c69 from rfl] at entry; cases entry)
++  all_goals
++    obtain ⟨b', w, M', G', rfl, wf', hk⟩ := consume69_returned project fork wf run
++    refine ⟨b', w, M', G', rfl, wf', fun k hne => ?_⟩
++    rw [hk k hne]
++    simp only [getStorVal_of_stor stor3, afterSload_getStorVal, getStorVal_of_stor stor2]
++
++include project in
++/-- The last part of `_grade`: the timestamps (word 5), the paused-time mark (word 9) and the
++status (word 1). -/
++theorem grade3e4c_returned (fork : CoveredFork sevm.benvStat.fork) {q dec id ρ : B256}
++    {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (q :: recordSlot id :: dec :: id :: ρ :: R) M G) t_3e4c_c73 (.returned D)) :
++    ∃ (b' : Devm) (M' : Mem) (G' : Nat), D = St b' R M' G' ∧
++      (∀ k, k ≠ recordSlot id + 1 → k ≠ recordSlot id + 5 → k ≠ recordSlot id + 9 →
++        b'.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k) ∧
++      acceptedByteOf (b'.getStorVal sevm.currentTarget (recordSlot id + 1)) =
++        acceptedByteOf (b.getStorVal sevm.currentTarget (recordSlot id + 1)) := by
++  unfold t_3e4c_c73 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sstoreH_covered fork (project step)
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_403b_c150) rfl run
++  obtain ⟨b1, _, _, rfl, stor1⟩ := paused150_returned project fork callee
++  unfold t_3e80_c73 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  ag_go
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sstoreH_covered fork (project step)
++  ag_go
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sstoreH_covered fork (project step)
++  ag_go
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_log3 (project step)
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  have e1 : Bytes.toB256 [1] = (1 : B256) := by decide
++  have e5 : Bytes.toB256 [5] = (5 : B256) := by decide
++  have e9 : Bytes.toB256 [9] = (9 : B256) := by decide
++  have h15 : recordSlot id + Bytes.toB256 [1] ≠ recordSlot id + Bytes.toB256 [5] := by slot_ne
++  have h19 : recordSlot id + Bytes.toB256 [1] ≠ recordSlot id + Bytes.toB256 [9] := by slot_ne
++  clear * - stor1 e1 e5 e9 h15 h19
++  refine ⟨_, _, _, rfl, fun k k1 k5 k9 => ?_, ?_⟩
++  · rw [← e1] at k1
++    rw [← e5] at k5
++    rw [← e9] at k9
++    simp only [sv_log, sv_ne k1, sv_load, sv_ne k9, getStorVal_of_stor stor1, sv_ne k5]
++  · rw [← e1]
++    simp only [sv_log, sv_self, keep_accepted, sv_load, sv_ne h19, getStorVal_of_stor stor1,
++      sv_ne h15]
++
++include project in
++/-- The end of `_grade` (entry 73): the accepted flag stored, `_requireVerdict` when it is set, the
++timestamps and the status. -/
++theorem grade73_returned (fork : CoveredFork sevm.benvStat.fork) {acc q dec id ρ : B256}
++    {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (run : SFunc.RunP P cert.prog sevm
++      (St b (acc :: q :: recordSlot id :: dec :: id :: ρ :: R) M G) t_3e1c_c73 (.returned D)) :
++    ∃ (b' : Devm) (M' : Mem) (G' : Nat), D = St b' R M' G' ∧
++      (∀ k, k ≠ recordSlot id + 1 → k ≠ recordSlot id + 5 → k ≠ recordSlot id + 9 →
++        b'.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k) ∧
++      (acceptedByteOf (b'.getStorVal sevm.currentTarget (recordSlot id + 1)) ≠ 0 →
++        b.getStorVal sevm.currentTarget (recordSlot id + 10) ≠ 0 →
++        verifiedOf (b.getStorVal sevm.currentTarget (recordSlot id + 11)) ≠ 0) := by
++  unfold t_3e1c_c73 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sstoreH_covered fork (project step)
++  vd_ys
++  have e1 : Bytes.toB256 [1] = (1 : B256) := by decide
++  have h1a : recordSlot id + 10 ≠ recordSlot id + Bytes.toB256 [1] := by slot_ne
++  have h1b : recordSlot id + 11 ≠ recordSlot id + Bytes.toB256 [1] := by slot_ne
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨nz, _, run⟩
++  · unfold t_3e44_c73 at run
++    vd_ys
++    obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_3b9b_c147) rfl run
++    obtain ⟨b1, _, rfl, stor1, chk⟩ := verdict147_checked project fork callee
++    obtain ⟨b', M', G', rfl, frame, keep⟩ := grade3e4c_returned project fork wf cont
++    refine ⟨b', M', G', rfl, fun k k1 k5 k9 => ?_, fun _ => ?_⟩
++    · have k1' : k ≠ recordSlot id + Bytes.toB256 [1] := by rw [e1]; exact k1
++      rw [frame k k1 k5 k9, getStorVal_of_stor stor1, sv_ne k1', sv_load]
++    · rw [sv_ne h1a, sv_load, sv_ne h1b, sv_load] at chk
++      exact chk
++  · obtain ⟨b', M', G', rfl, frame, keep⟩ := grade3e4c_returned project fork wf run
++    refine ⟨b', M', G', rfl, fun k k1 k5 k9 => ?_, fun hacc => ?_⟩
++    · have k1' : k ≠ recordSlot id + Bytes.toB256 [1] := by rw [e1]; exact k1
++      rw [frame k k1 k5 k9, sv_ne k1', sv_load]
++    · rw [keep, ← e1, sv_self, ← accepted_of_test] at hacc
++      exact (hacc (eq_of_eqCheck nz)).elim
++
++include project in
++/-- `_grade(id, decisionId)` (entry 195). -/
++theorem grade195_returned (fork : CoveredFork sevm.benvStat.fork) {dec id ρ : B256}
++    {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (u10 : usedSlot dec ≠ recordSlot id + 10) (u11 : usedSlot dec ≠ recordSlot id + 11)
++    (run : SFunc.RunP P cert.prog sevm (St b (dec :: id :: ρ :: R) M G) t_3d14_c195
++      (.returned D)) :
++    ∃ (b' : Devm) (M' : Mem) (G' : Nat), D = St b' R M' G' ∧
++      (∀ k, k ≠ recordSlot id + 1 → k ≠ recordSlot id + 5 → k ≠ recordSlot id + 9 →
++        k ≠ usedSlot dec →
++        b'.getStorVal sevm.currentTarget k = b.getStorVal sevm.currentTarget k) ∧
++      (acceptedByteOf (b'.getStorVal sevm.currentTarget (recordSlot id + 1)) ≠ 0 →
++        b.getStorVal sevm.currentTarget (recordSlot id + 10) ≠ 0 →
++        verifiedOf (b.getStorVal sevm.currentTarget (recordSlot id + 11)) ≠ 0) := by
++  unfold t_3d14_c195 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3d3f_c195 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  rw [v00, v20, v40] at run
++  obtain ⟨wfk, hk⟩ := wf_scratch wf id (Bytes.toB256 [0x0b])
++  rw [hk, b0b_eq] at run
++  clear wf
++  have wf := wfk
++  ag_go
++  rcases rpw_branch run with ⟨_, _, run⟩ | ⟨_, _, run⟩
++  · unfold t_3d67_c195 at run
++    ag_go
++    obtain ⟨_, _, entry, run⟩ := rpw_jump run
++    rw [show cert.prog[229]? = some t_49de_c229 from rfl] at entry
++    cases entry
++    exact (rpw_dead (by decide) run).elim
++  unfold t_3d6e_c195 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3d8c_c195 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_2df4_c138) rfl run
++  obtain ⟨b1, _, _, rfl, stor1⟩ := window138_returned project fork callee
++  unfold t_3dae_c195 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  ag_go
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_3dce_c195 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  ag_go
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_388b_c190) rfl run
++  obtain ⟨b2, _, M2, _, rfl, wf2, stor2⟩ := consume190_returned project fork wf callee2
++  unfold t_3dee_c195 at cont2
++  obtain ⟨_, cont2⟩ := rpw_dest cont2
++  clear run wf
++  have run := cont2
++  have wf := wf2
++  ag_go
++  rcases rpw_branchTo run with ⟨_, _, run⟩ | ⟨_, g, _, entry, run⟩
++  all_goals first
++    | (unfold t_3e00_c195 at run; ag_go)
++    | (rw [show cert.prog[73]? = some t_3e1c_c73 from rfl] at entry; cases entry)
++  all_goals
++    obtain ⟨b', M', G', rfl, frame, chk⟩ := grade73_returned project fork wf run
++    refine ⟨b', M', G', rfl, fun k k1 k5 k9 ku => ?_, fun hacc hsh => ?_⟩
++    · rw [frame k k1 k5 k9]
++      simp only [sv_load, stor2 k ku, getStorVal_of_stor stor1]
++    · have h10 := chk hacc (by
++        simpa only [sv_load, stor2 _ (Ne.symm u10), getStorVal_of_stor stor1] using hsh)
++      simpa only [sv_load, stor2 _ (Ne.symm u11), getStorVal_of_stor stor1] using h10
++
++include project in
++/-- `grade`'s body (entry 104): the reentrancy guard, `_grade`, the guard released. -/
++theorem body104_grade (fork : CoveredFork sevm.benvStat.fork) {dec id ρ : B256}
++    {R : List B256} {D : Devm} (wf : Mem.Wf M)
++    (apart1 : recordSlot id + 1 ≠ 0) (apart10 : recordSlot id + 10 ≠ 0)
++    (apart11 : recordSlot id + 11 ≠ 0)
++    (u10 : usedSlot dec ≠ recordSlot id + 10) (u11 : usedSlot dec ≠ recordSlot id + 11)
++    (run : SFunc.RunP P cert.prog sevm (St b (dec :: id :: ρ :: R) M G) t_1a20_c104
++      (.returned D)) :
++    acceptedByteOf (D.getStorVal sevm.currentTarget (recordSlot id + 1)) ≠ 0 →
++      b.getStorVal sevm.currentTarget (recordSlot id + 10) ≠ 0 →
++      verifiedOf (b.getStorVal sevm.currentTarget (recordSlot id + 11)) ≠ 0 := by
++  unfold t_1a20_c104 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D1, callee, cont⟩ := rpw_callRet (g := t_2dcc_c180) rfl run
++  obtain ⟨_, rfl⟩ := guard180_returned project fork callee
++  unfold t_1a28_c104 at cont
++  obtain ⟨_, cont⟩ := rpw_dest cont
++  clear run
++  have run := cont
++  vd_ys
++  obtain ⟨_, D2, callee2, cont2⟩ := rpw_callRet (g := t_3d14_c195) rfl run
++  obtain ⟨b', M', G', rfl, -, chk⟩ := grade195_returned project fork wf u10 u11 callee2
++  clear * - cont2 chk apart1 apart10 apart11 project fork
++  unfold t_17ef_c23 at cont2
++  obtain ⟨_, run⟩ := rpw_dest cont2
++  vd_ys
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_sstoreH_covered fork (project step)
++  obtain ⟨_, _, entry, run⟩ := rpw_jump run
++  rw [show cert.prog[18]? = some t_129a_c18 from rfl] at entry
++  cases entry
++  unfold t_129a_c18 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  have a1 : recordSlot id + 1 ≠ Bytes.toB256 [] := by
++    rw [show Bytes.toB256 [] = (0 : B256) from by decide]
++    exact apart1
++  intro hacc hsh
++  rw [sv_ne apart10, sv_load, sv_ne apart11, sv_load] at chk
++  rw [St.getStorVal, sv_ne a1] at hacc
++  exact chk hacc hsh
++
++include project in
++theorem dec97_returned {cds r : B256} {S : List B256}
++    {D : Devm}
++    (run : SFunc.RunP P cert.prog sevm (St b (4 :: cds :: r :: S) M G) t_4865_c97
++      (.returned D)) :
++    ∃ G', D = St b (Sevm.argWord sevm 1 :: Sevm.argWord sevm 0 :: S) M G' := by
++  unfold t_4865_c97 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  rcases rpw_branch run with ⟨_, _, dead⟩ | ⟨_, _, run⟩
++  · exact (rpw_dead (by decide) dead).elim
++  unfold t_4876_c97 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, rfl⟩ := rpw_ret run
++  have h1 : Sevm.dataWord sevm (4 + Bytes.toB256 [32]) = Sevm.argWord sevm 1 := by
++    unfold Sevm.argWord
++    rw [show (4 + Bytes.toB256 [32] : B256) = 32 * 1 + 4 from by decide]
++  have h0 : Sevm.dataWord sevm 4 = Sevm.argWord sevm 0 := by
++    unfold Sevm.argWord
++    rw [show (32 * 0 + 4 : B256) = 4 from by decide]
++  exact ⟨_, by rw [h1, h0]⟩
++
++include project in
++/-- `grade(uint256,uint256)` from its dispatch entry to `STOP`. -/
++theorem grade_entry (fork : CoveredFork sevm.benvStat.fork) {post : Devm}
++    (apart1 : recordSlot (Sevm.argWord sevm 0) + 1 ≠ 0)
++    (apart10 : recordSlot (Sevm.argWord sevm 0) + 10 ≠ 0)
++    (apart11 : recordSlot (Sevm.argWord sevm 0) + 11 ≠ 0)
++    (u10 : usedSlot (Sevm.argWord sevm 1) ≠ recordSlot (Sevm.argWord sevm 0) + 10)
++    (u11 : usedSlot (Sevm.argWord sevm 1) ≠ recordSlot (Sevm.argWord sevm 0) + 11)
++    (run : SFunc.RunP P cert.prog sevm (St b [gradeSelector] freeMem G) t_0655_c280
++      (.halted post)) :
++    acceptedByteOf (post.getStorVal sevm.currentTarget (recordSlot (Sevm.argWord sevm 0) + 1)) ≠
++        0 →
++      b.getStorVal sevm.currentTarget (recordSlot (Sevm.argWord sevm 0) + 10) ≠ 0 →
++      verifiedOf (b.getStorVal sevm.currentTarget (recordSlot (Sevm.argWord sevm 0) + 11)) ≠ 0 := by
++  obtain ⟨_, _, wf, _⟩ := VPtr.empty_free
++  unfold t_0655_c280 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D, callee, run⟩ :=
++    rpw_callOver (S' := [97]) (g := t_4865_c97) (by decide +kernel) rfl (by decide) run
++  obtain ⟨_, rfl⟩ := dec97_returned project callee
++  unfold t_0663_c280 at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  vd_ys
++  obtain ⟨_, D2, callee2, run⟩ :=
++    rpw_callOver (S' := [104, 18, 180, 195, 73, 138, 147, 150, 190, 229, 55, 144, 165, 6, 71, 145,
++      69, 70, 153, 175, 183, 226, 227, 228, 81, 212, 40, 216, 222, 182, 178, 184, 238])
++      (g := t_1a20_c104) (by decide +kernel) rfl (by decide) run
++  have key := body104_grade project fork wf apart1 apart10 apart11 u10 u11 callee2
++  unfold t_032f_c280 at run
++  rw [St.self' D2] at run
++  obtain ⟨_, run⟩ := rpw_dest run
++  rw [rpw_stop run, St.getStorVal]
++  exact key
++
++end GradeWalks
++
++/-! ## The theorem -/
++
++/-- **Grading needs a verified statement.**  If a run of the board's deployed bytes with selector
++`grade(uint256,uint256)` succeeds and leaves the task's accepted flag (byte 25 of record word 1) set,
++and the task's statement hash in the frame's starting storage is not zero, then the task's verified
++flag (byte 1 of record word 11) was set in the frame's starting storage.  The record slots are not
++slot 0 (the reentrancy guard) and the decision's used flag is not record word 10 or 11. -/
++theorem grade_accepts_only_verified {F : Exec.Deriv} {post : Devm}
++    (pc : F.pc = 0) (onCode : F.sevm.code = code)
++    (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
++    (selector : Sevm.selector F.sevm = gradeSelector)
++    (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
++    (apart1 : recordSlot (Sevm.argWord F.sevm 0) + 1 ≠ 0)
++    (apart10 : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0)
++    (apart11 : recordSlot (Sevm.argWord F.sevm 0) + 11 ≠ 0)
++    (used10 : usedSlot (Sevm.argWord F.sevm 1) ≠ recordSlot (Sevm.argWord F.sevm 0) + 10)
++    (used11 : usedSlot (Sevm.argWord F.sevm 1) ≠ recordSlot (Sevm.argWord F.sevm 0) + 11) :
++    acceptedByteOf
++        (post.getStorVal F.sevm.currentTarget (recordSlot (Sevm.argWord F.sevm 0) + 1)) ≠ 0 →
++      statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 →
++      verifiedOf
++        (F.devm.getStorVal F.sevm.currentTarget (recordSlot (Sevm.argWord F.sevm 0) + 11)) ≠ 0 := by
++  have neutral := fork.histFork.neutral
++  obtain ⟨atEntry⟩ := root_grade pc onCode stack memory selector success neutral
++  obtain ⟨G, state⟩ := atEntry.state
++  rcases atEntry.placed.sourceRunReturnH cert_check (atEntry.exn_eq.trans success)
++      (by rw [atEntry.sevm_eq]; exact neutral.stateGas) with halted | ⟨c, tail, -, -, hK, -⟩
++  swap
++  · have hc := atEntry.continuations
++    rw [hK] at hc
++    cases hc
++  rw [atEntry.tree, state, atEntry.sevm_eq] at halted
++  exact grade_entry (fun h => StepIn.toRun h) fork apart1 apart10 apart11 used10 used11 halted
++
++end Blanc.Lift.BrainChain.V370.Board
+diff --git a/Blanc/Lift/BrainChain/V370/Board/VerdictKit.lean b/Blanc/Lift/BrainChain/V370/Board/VerdictKit.lean
+new file mode 100644
+index 0000000..dcd7dc5
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/V370/Board/VerdictKit.lean
+@@ -0,0 +1,512 @@
++import Blanc.Lift.BrainChain.V370.Board.Jumps
++import Blanc.Lift.BrainChain.Query
++import Blanc.Lift.BrainChain.ReachKit
++import Blanc.Lift.Ecrecover
++import Blanc.CommonProofs.MemImage
++import Blanc.CommonProofs.Walk
++import Blanc.Lift.PackedSha
++import Blanc.Lift.WordImage
++
++/-!
++# Walk kit for the task board's verdict path
++
++Memory and word facts for walking `proveVerdict`, `gradeWithVerdict` and `grade` of the final
++3.7.0 task board inside a successful run: the free-pointer invariant `VPtr` (the memory is an image
++whose word at `0x40` is the free pointer), its step lemmas, the reply bump solc applies after a
++`STATICCALL`, and `CHAINID`.  Copies of the board walks' generic helpers, kept under their own names
++so this module builds on its own.  Nothing here mentions a contract.
++-/
++
++namespace Blanc.Lift.BrainChain.V370.Board.VerdictKit
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++
++theorem toNat_add_lt {a x : B256} (h : a.toNat + x.toNat < 2 ^ 256) :
++    (a + x).toNat = a.toNat + x.toNat := by
++  rw [B256.toNat_add, Nat.lo_eq]
++  exact Nat.mod_eq_of_lt h
++
++theorem add_sub_left (p x : B256) : (p + x) - p = x := by
++  apply B256.toNat_inj
++  have ha := B256.toNat_lt p
++  have hx := B256.toNat_lt x
++  rw [B256.toNat_sub, B256.toNat_add, Nat.lo_eq, Nat.lo_eq]
++  generalize p.toNat = m at *
++  generalize x.toNat = n at *
++  simp only [Nat.reducePow] at *
++  omega
++
++/-- The free pointer after a reply of `n` bytes at `p`: `p + ((n + 31) & ~31)`. -/
++def vbump (p n : B256) : B256 :=
++  p + ((n + Bytes.toB256 [0x1f]) &&& ~~~ (Bytes.toB256 [0x1f]))
++
++theorem vbump_bounds {p n : B256} (h : p.toNat + n.toNat + 31 < 2 ^ 256) :
++    p.toNat ≤ (vbump p n).toNat ∧ (vbump p n).toNat ≤ p.toNat + n.toNat + 31 := by
++  have h31 : (Bytes.toB256 [0x1f]).toNat = 31 := by decide
++  have hsum : (n + Bytes.toB256 [0x1f]).toNat = n.toNat + 31 := by
++    rw [toNat_add_lt (by rw [h31]; omega), h31]
++  have hand : ((n + Bytes.toB256 [0x1f]) &&& ~~~ (Bytes.toB256 [0x1f])).toNat ≤
++      (n + Bytes.toB256 [0x1f]).toNat := by
++    rw [B256.toNat_and]
++    exact Nat.and_le_left
++  unfold vbump
++  rw [toNat_add_lt (by omega)]
++  omega
++
++theorem sliceD_len (xs : Bytes) (m n : Nat) : (xs.sliceD m n 0).length = n :=
++  List.takeD_length _ _ _
++
++/-- The memory `M` is an image whose word at `0x40` is `p`: the free pointer is `p`. -/
++def VPtr (M : Mem) (p : B256) : Prop :=
++  ∃ I : Bytes, Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes
++
++theorem VPtr.extend {M : Mem} {p : B256} (h : VPtr M p) (i n : Nat) : VPtr (M.read i n).2 p := by
++  obtain ⟨I, r, w, e⟩ := h
++  exact ⟨I, r.extend _ _, Mem.Wf.extend w _ _, e⟩
++
++theorem VPtr.extends' {M : Mem} {p : B256} (h : VPtr M p) (pairs : List (Nat × Nat)) :
++    VPtr (M.extends pairs) p := by
++  obtain ⟨I, r, w, e⟩ := h
++  exact ⟨I, r.extends pairs, Mem.Wf.extends pairs w, e⟩
++
++theorem VPtr.write {M : Mem} {p : B256} (h : VPtr M p) (a : Nat) (xs : Bytes)
++    (ha : 96 ≤ a ∨ a + xs.length ≤ 64) : VPtr (M.write a xs) p := by
++  obtain ⟨I, r, w, e⟩ := h
++  refine ⟨Bytes.writeAt I a xs, r.write w a xs, Mem.Wf.write w a xs, ?_⟩
++  rcases ha with ha | ha
++  · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), e]
++  · rw [Bytes.sliceD_writeAt_after _ _ _ _ _ (by omega), e]
++
++theorem VPtr.write_fp {M : Mem} {p : B256} (h : VPtr M p) (v : B256) :
++    VPtr (M.write 64 v.toBytes) v := by
++  obtain ⟨I, r, w, e⟩ := h
++  refine ⟨Bytes.writeAt I 64 v.toBytes, r.write w 64 v.toBytes, Mem.Wf.write w 64 v.toBytes, ?_⟩
++  rw [Bytes.sliceD_writeAt_inside _ _ _ _ _ (by omega) (by rw [B256.length_toBytes])]
++  rw [Nat.sub_self]
++  exact Bytes.sliceD_zero_length (B256.length_toBytes _)
++
++theorem VPtr.empty_free : VPtr freeMem 128 :=
++  ⟨Bytes.writeAt [] 64 (128 : B256).toBytes, Mem.reads_empty.write Mem.wf_empty 64 _,
++    Mem.Wf.write Mem.wf_empty 64 _, by decide⟩
++
++/-- `VPtr` plus one known word: the 32 bytes at `z` are `w`. -/
++def VW (M : Mem) (p : B256) (z : Nat) (w : Bytes) : Prop :=
++  ∃ I : Bytes, Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧ I.sliceD z 32 0 = w
++
++theorem VW.vptr {M : Mem} {p : B256} {z : Nat} {w : Bytes} (h : VW M p z w) : VPtr M p := by
++  obtain ⟨I, r, wf, e, _⟩ := h
++  exact ⟨I, r, wf, e⟩
++
++theorem VW.extend {M : Mem} {p : B256} {z : Nat} {w : Bytes} (h : VW M p z w) (i n : Nat) :
++    VW (M.read i n).2 p z w := by
++  obtain ⟨I, r, wf, e, ez⟩ := h
++  exact ⟨I, r.extend _ _, Mem.Wf.extend wf _ _, e, ez⟩
++
++theorem VW.extends' {M : Mem} {p : B256} {z : Nat} {w : Bytes} (h : VW M p z w)
++    (pairs : List (Nat × Nat)) : VW (M.extends pairs) p z w := by
++  obtain ⟨I, r, wf, e, ez⟩ := h
++  exact ⟨I, r.extends pairs, Mem.Wf.extends pairs wf, e, ez⟩
++
++theorem VW.read {M : Mem} {p : B256} {z : Nat} {w : Bytes} (h : VW M p z w) :
++    (M.read z 32).1 = w := by
++  obtain ⟨I, r, _, _, ez⟩ := h
++  rw [r.read, ez]
++
++theorem VW.write {M : Mem} {p : B256} {z : Nat} {w : Bytes} (h : VW M p z w) (a : Nat)
++    (xs : Bytes) (ha : 96 ≤ a ∨ a + xs.length ≤ 64) (hz : z + 32 ≤ a ∨ a + xs.length ≤ z) :
++    VW (M.write a xs) p z w := by
++  obtain ⟨I, r, wf, e, ez⟩ := h
++  refine ⟨Bytes.writeAt I a xs, r.write wf a xs, Mem.Wf.write wf a xs, ?_, ?_⟩
++  · rcases ha with ha | ha
++    · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), e]
++    · rw [Bytes.sliceD_writeAt_after _ _ _ _ _ (by omega), e]
++  · rcases hz with hz | hz
++    · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), ez]
++    · rw [Bytes.sliceD_writeAt_after _ _ _ _ _ (by omega), ez]
++
++theorem VW.write_fp {M : Mem} {p : B256} {z : Nat} {w : Bytes} (h : VW M p z w)
++    (hz : 96 ≤ z) (v : B256) : VW (M.write 64 v.toBytes) v z w := by
++  obtain ⟨I, r, wf, e, ez⟩ := h
++  refine ⟨Bytes.writeAt I 64 v.toBytes, r.write wf 64 v.toBytes, Mem.Wf.write wf 64 v.toBytes,
++    ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_inside _ _ _ _ _ (by omega) (by rw [B256.length_toBytes])]
++    rw [Nat.sub_self]
++    exact Bytes.sliceD_zero_length (B256.length_toBytes _)
++  · rw [Bytes.sliceD_writeAt_after _ _ _ _ _ (by rw [B256.length_toBytes]; omega), ez]
++
++theorem VPtr.write_vw {M : Mem} {p : B256} (h : VPtr M p) {z : Nat} (hz : 96 ≤ z) (v : B256) :
++    VW (M.write z v.toBytes) p z v.toBytes := by
++  obtain ⟨I, r, wf, e⟩ := h
++  refine ⟨Bytes.writeAt I z v.toBytes, r.write wf z v.toBytes, Mem.Wf.write wf z v.toBytes,
++    ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), e]
++  · rw [Bytes.sliceD_writeAt_inside _ _ _ _ _ (Nat.le_refl _) (by rw [B256.length_toBytes])]
++    rw [Nat.sub_self]
++    exact Bytes.sliceD_zero_length (B256.length_toBytes _)
++
++theorem VW.write_short {M : Mem} {p : B256} {z : Nat} (h : VW M p z (Bytes.toB256 []).toBytes)
++    (hz : 96 ≤ z) (t : Bytes) (ht : t.length ≤ 32) :
++    VW (M.write z t) p z (t ++ List.replicate (32 - t.length) 0) := by
++  obtain ⟨I, r, wf, e, ez⟩ := h
++  refine ⟨Bytes.writeAt I z t, r.write wf z t, Mem.Wf.write wf z t, ?_, ?_⟩
++  · rw [Bytes.sliceD_writeAt_before _ _ _ _ _ (by omega), e]
++  · rw [Bytes.sliceD_writeAt_short _ _ _ ht]
++    congr 1
++    have split := List.sliceD_split I 0 t.length z (32 - t.length)
++    rw [show t.length + (32 - t.length) = 32 by omega, ez] at split
++    have tail := congrArg (fun l : Bytes => l.drop t.length) split
++    simp only [List.drop_left' (sliceD_len I z t.length)] at tail
++    rw [← tail, show (Bytes.toB256 []).toBytes = List.replicate 32 0 from by decide,
++      List.drop_replicate]
++
++/-- A reply of any length, as the word a 32-byte return window over a zero word reads. -/
++theorem reply_word (out : Bytes) :
++    out.take 32 ++ List.replicate (32 - (out.take 32).length) 0 = out.sliceD 0 32 0 := by
++  unfold List.sliceD
++  rw [List.drop_zero]
++  by_cases hl : 32 ≤ out.length
++  · rw [List.takeD_eq_take _ hl, List.length_take, Nat.min_eq_left hl, Nat.sub_self,
++      List.replicate_zero, List.append_nil]
++  · rw [List.takeD_of_length_le _ _ _ (by omega), List.take_of_length_le (by omega)]
++
++theorem VW.read_len {M : Mem} {p : B256} {z : Nat} {w : Bytes} (h : VW M p z w) (i n : Nat) :
++    (M.read i n).1.length = n := by
++  obtain ⟨I, r, _, _, _⟩ := h
++  rw [r.read, sliceD_len]
++
++/-- A 32-byte return window at `z` over a zero word reads the reply's first word, zero-padded. -/
++theorem VW.reply {M : Mem} {p : B256} {z : Nat} (h : VW M p z (Bytes.toB256 []).toBytes)
++    (hz : 96 ≤ z) (pairs : List (Nat × Nat)) (out : Bytes) :
++    VW ((M.extends pairs).write z (out.take 32)) p z (out.sliceD 0 32 0) := by
++  have := (h.extends' pairs).write_short hz (out.take 32)
++    (by rw [List.length_take]; exact Nat.min_le_left _ _)
++  rwa [reply_word] at this
++
++theorem v40' : (Bytes.toB256 [0x40]).toNat = 64 := by decide
++
++theorem Mem.reads_data (M : Mem) : Mem.Reads M M.data.toList := fun i => by
++  simp only [Array.getD, List.getD, Array.getElem?_toList]
++  split <;> simp_all
++
++/-- The mapping-slot scratch hash over any well-formed memory. -/
++theorem wf_scratch {M : Mem} (h : Mem.Wf M) (x y : B256) :
++    Mem.Wf (((M.write 0 x.toBytes).write 32 y.toBytes).read 0 64).2 ∧
++      (((M.write 0 x.toBytes).write 32 y.toBytes).read 0 64).1 = x.toBytes ++ y.toBytes :=
++  ⟨Mem.Wf.extend ((h.write _ _).write _ _) _ _, Mem.read_two_word_writes h (Mem.reads_data M) x y⟩
++
++/-- The scratch hash solc uses for a mapping slot: two words at `0` and `32`, read back. -/
++theorem VPtr.scratch {M : Mem} {p : B256} (h : VPtr M p) (x y : B256) :
++    VPtr (((M.write 0 x.toBytes).write 32 y.toBytes).read 0 64).2 p ∧
++      (((M.write 0 x.toBytes).write 32 y.toBytes).read 0 64).1 = x.toBytes ++ y.toBytes := by
++  obtain ⟨I, r, wf, e⟩ := id h
++  refine ⟨((h.write 0 _ (Or.inr (by rw [B256.length_toBytes]; omega))).write 32 _
++    (Or.inr (by rw [B256.length_toBytes]))).extend 0 64, Mem.read_two_word_writes wf r x y⟩
++
++section Walk
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop}
++  (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
++  {fs : List SFunc} {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {p : B256}
++  {f : SFunc} {o : Outcome} {S : List B256}
++
++include project in
++theorem rpw_mload_vp {a : B256} (h : VPtr M p)
++    (run : SFunc.RunP P fs sevm (St b (a :: S) M G) (.next (.reg .mload) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), (a.toNat = 64 → w = p) ∧ VPtr M' p ∧
++      SFunc.RunP P fs sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨I, r, wf, e⟩ := h
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mload (project step)
++  refine ⟨_, _, _, fun h64 => ?_, ⟨I, r.extend _ _, Mem.Wf.extend wf _ _, e⟩, run⟩
++  rw [r.read, h64, e, B256.toB256_toBytes]
++
++include project in
++theorem rpw_mstore_vp {a v : B256} (h : VPtr M p) (ha : 96 ≤ a.toNat ∨ a.toNat + 32 ≤ 64)
++    (run : SFunc.RunP P fs sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VPtr M' p ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, h.write _ _ (by rwa [B256.length_toBytes]), run⟩
++
++include project in
++theorem rpw_mstore_fpv {a v : B256} (h : VPtr M p) (ha : a.toNat = 64)
++    (run : SFunc.RunP P fs sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VPtr M' v ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  refine ⟨_, _, ?_, run⟩
++  rw [ha]
++  exact h.write_fp v
++
++include project in
++theorem rpw_keccak_vp {i sz : B256} (h : VPtr M p)
++    (run : SFunc.RunP P fs sevm (St b (i :: sz :: S) M G) (.next (.reg .keccak256) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), VPtr M' p ∧
++      SFunc.RunP P fs sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  exact ⟨_, _, _, h.extend _ _, run⟩
++
++/-- `CHAINID`, inverted. -/
++theorem ri_chainid' (hc : sevm.benvStat.rules.op.chainId = true) {d : Devm}
++    (h : Ninst.Run sevm (St b S M G) (.reg .chainid) d) :
++    ∃ G', d = St b (sevm.benvStat.chainId.toB256 :: S) M G' := by
++  rcases of_run_reg h with ⟨pc, run⟩
++  simp only [Rinst.run, Rinst.runCore, hc, ↓reduceIte] at run
++  have hp := (Devm.pushBurn_of_pushItem run)
++  have hs : d.stack = sevm.benvStat.chainId.toB256 :: S := by
++    have := hp.stack
++    simpa only [Stack.Push, Split, St.stack, List.cons_append, List.nil_append] using this
++  have e := St.of_stackRel hp
++  rw [hs] at e
++  exact ⟨_, e⟩
++
++include project in
++theorem rpw_mload40_vp (h : VPtr M p)
++    (run : SFunc.RunP P fs sevm (St b (Bytes.toB256 [0x40] :: S) M G) (.next (.reg .mload) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VPtr M' p ∧ SFunc.RunP P fs sevm (St b (p :: S) M' G') f o := by
++  obtain ⟨M', w, G', hw, h', run⟩ := rpw_mload_vp project h run
++  rw [hw v40'] at run
++  exact ⟨M', G', h', run⟩
++
++include project in
++theorem rpw_mstore40_vp {v : B256} (h : VPtr M p)
++    (run : SFunc.RunP P fs sevm (St b (Bytes.toB256 [0x40] :: v :: S) M G)
++      (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VPtr M' v ∧ SFunc.RunP P fs sevm (St b S M' G') f o :=
++  rpw_mstore_fpv project h v40' run
++
++include project in
++theorem rpw_mload_vw {a : B256} {z : Nat} {wb : Bytes} (h : VW M p z wb)
++    (run : SFunc.RunP P fs sevm (St b (a :: S) M G) (.next (.reg .mload) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), (a.toNat = 64 → w = p) ∧
++      (a.toNat = z → w = Bytes.toB256 wb) ∧ VW M' p z wb ∧
++      SFunc.RunP P fs sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mload (project step)
++  refine ⟨_, _, _, fun h64 => ?_, fun hz => ?_, h.extend _ _, run⟩
++  · obtain ⟨I, r, _, e, _⟩ := h
++    rw [r.read, h64, e, B256.toB256_toBytes]
++  · rw [hz, h.read]
++
++include project in
++theorem rpw_mstore_vw {a v : B256} {z : Nat} {wb : Bytes} (h : VW M p z wb)
++    (ha : 96 ≤ a.toNat ∨ a.toNat + 32 ≤ 64) (hz : z + 32 ≤ a.toNat ∨ a.toNat + 32 ≤ z)
++    (run : SFunc.RunP P fs sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VW M' p z wb ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, h.write _ _ (by rwa [B256.length_toBytes]) (by rwa [B256.length_toBytes]), run⟩
++
++include project in
++theorem rpw_mstore40_vw {v : B256} {z : Nat} {wb : Bytes} (h : VW M p z wb) (hz : 96 ≤ z)
++    (run : SFunc.RunP P fs sevm (St b (Bytes.toB256 [0x40] :: v :: S) M G)
++      (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VW M' v z wb ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  refine ⟨_, _, ?_, run⟩
++  rw [v40']
++  exact h.write_fp hz v
++
++include project in
++theorem rpw_mstore_vw0 {a : B256} (h : VPtr M p) (ha : 96 ≤ a.toNat)
++    (run : SFunc.RunP P fs sevm (St b (a :: Bytes.toB256 [] :: S) M G)
++      (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VW M' p a.toNat (Bytes.toB256 []).toBytes ∧
++      SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, h.write_vw ha _, run⟩
++
++include project in
++theorem rpw_calldatacopy_vp {di si sz : B256} (h : VPtr M p) (ha : 96 ≤ di.toNat)
++    (run : SFunc.RunP P fs sevm (St b (di :: si :: sz :: S) M G)
++      (.next (.reg .calldatacopy) f) o) :
++    ∃ (M' : Mem) (G' : Nat), VPtr M' p ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_calldatacopy (project step)
++  exact ⟨_, _, h.write _ _ (Or.inl ha), run⟩
++
++include project in
++theorem rpw_mstore_wf {a v : B256} (h : Mem.Wf M)
++    (run : SFunc.RunP P fs sevm (St b (a :: v :: S) M G) (.next (.reg .mstore) f) o) :
++    ∃ (M' : Mem) (G' : Nat), Mem.Wf M' ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mstore (project step)
++  exact ⟨_, _, h.write _ _, run⟩
++
++include project in
++theorem rpw_mload_wf {a : B256} (h : Mem.Wf M)
++    (run : SFunc.RunP P fs sevm (St b (a :: S) M G) (.next (.reg .mload) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), Mem.Wf M' ∧
++      SFunc.RunP P fs sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_mload (project step)
++  exact ⟨_, _, _, h.extend _ _, run⟩
++
++include project in
++theorem rpw_keccak_wf {i sz : B256} (h : Mem.Wf M)
++    (run : SFunc.RunP P fs sevm (St b (i :: sz :: S) M G) (.next (.reg .keccak256) f) o) :
++    ∃ (M' : Mem) (w : B256) (G' : Nat), Mem.Wf M' ∧
++      SFunc.RunP P fs sevm (St b (w :: S) M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_keccak (project step)
++  exact ⟨_, _, _, h.extend _ _, run⟩
++
++include project in
++theorem rpw_returndatacopy_wf {di ri sz : B256} (h : Mem.Wf M)
++    (run : SFunc.RunP P fs sevm (St b (di :: ri :: sz :: S) M G)
++      (.next (.reg .returndatacopy) f) o) :
++    ∃ (M' : Mem) (G' : Nat), Mem.Wf M' ∧ SFunc.RunP P fs sevm (St b S M' G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_returndatacopy (project step)
++  exact ⟨_, _, h.write _ _, run⟩
++
++include project in
++theorem rpw_timestamp
++    (run : SFunc.RunP P fs sevm (St b S M G) (.next (.reg .timestamp) f) o) :
++    ∃ G', SFunc.RunP P fs sevm (St b (sevm.benvStat.time :: S) M G') f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, rfl⟩ := ri_timestamp (project step)
++  exact ⟨_, run⟩
++
++include project in
++/-- `GAS; STATICCALL` keeping only `Mem.Wf`: storage is kept and the flag is 0 or 1. -/
++theorem rpw_staticcall_wf (fork : CoveredFork sevm.benvStat.fork) {t ii is oi os : B256}
++    (h : Mem.Wf M)
++    (run : SFunc.RunP P fs sevm (St b (t :: ii :: is :: oi :: os :: S) M G)
++      (.next (.reg .gas) (.next (.exec .staticcall) f)) o) :
++    ∃ (d2 : Devm) (flag : B256) (M' : Mem), Mem.Wf M' ∧
++      (∀ a, Devm.getStor d2 a = Devm.getStor b a) ∧ (flag = 0 ∨ flag = 1) ∧
++      SFunc.RunP P fs sevm (St d2 (flag :: S) M' d2.gasLeft) f o := by
++  obtain ⟨_, step, run⟩ := rpw_next run
++  obtain ⟨_, _, rfl⟩ := ri_gas (project step)
++  obtain ⟨d2, call, run⟩ := rpw_next run
++  obtain ⟨flag, out, post, -, -⟩ := ri_staticcall_bounded fork (project call)
++  rw [post.eq_St] at run
++  exact ⟨d2, flag, _, (h.extends _).write _ _, post.stor, post.flag, run⟩
++
++end Walk
++
++theorem v4 : (Bytes.toB256 [0x04]).toNat = 4 := by decide
++theorem v20 : (Bytes.toB256 [0x20]).toNat = 32 := by decide
++theorem v22 : (Bytes.toB256 [0x22]).toNat = 34 := by decide
++theorem v24 : (Bytes.toB256 [0x24]).toNat = 36 := by decide
++theorem v40 : (Bytes.toB256 [0x40]).toNat = 64 := by decide
++theorem v42 : (Bytes.toB256 [0x42]).toNat = 66 := by decide
++theorem v60 : (Bytes.toB256 [0x60]).toNat = 96 := by decide
++theorem v62 : (Bytes.toB256 [0x62]).toNat = 98 := by decide
++theorem v80 : (Bytes.toB256 [0x80]).toNat = 128 := by decide
++theorem va0 : (Bytes.toB256 [0xa0]).toNat = 160 := by decide
++theorem vc0 : (Bytes.toB256 [0xc0]).toNat = 192 := by decide
++theorem ve0 : (Bytes.toB256 [0xe0]).toNat = 224 := by decide
++theorem v00 : (Bytes.toB256 []).toNat = 0 := by decide
++theorem v0x : (Bytes.toB256 [0x00]).toNat = 0 := by decide
++
++end Blanc.Lift.BrainChain.V370.Board.VerdictKit
++
++set_option hygiene false in
++/-- One pure instruction of the run `run`, or a read of the frame, the chain or storage. -/
++macro "vd_y" : tactic => `(tactic| (
++  obtain ⟨_, step, run⟩ := Blanc.Lift.rpw_next run
++  first
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_push (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_dup rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_swap rfl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_pop (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_add (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sub (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_mul (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_div (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_and (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_or (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_eq (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_lt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_gt (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.BrainChain.ri_slt_val (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_iszero (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_not (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shl (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_shr (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_byte (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_calldataload (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_calldatasize (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_caller (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_address (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_returndatasize (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.BrainChain.V370.Board.VerdictKit.ri_chainid'
++      fork.shanghaiOnwards.rules_chainId (project step)
++  | obtain ⟨_, rfl⟩ := Blanc.Lift.ri_sload fork.shanghaiOnwards (project step)))
++
++set_option hygiene false in
++/-- An `MSTORE` above the scratch area or below the free pointer, keeping `VPtr`. -/
++macro "vd_ms" : tactic => `(tactic| (
++  have key := Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_mstore_vp project inv ?_ run
++  on_goal 2 =>
++    first
++    | (left; simp only [B256.toNat_add, Nat.lo_eq, VerdictKit.v4, VerdictKit.v20,
++        VerdictKit.v22, VerdictKit.v24, VerdictKit.v40, VerdictKit.v42, VerdictKit.v60,
++        VerdictKit.v62, VerdictKit.v80, VerdictKit.va0, VerdictKit.vc0, VerdictKit.ve0,
++        VerdictKit.v00, VerdictKit.v0x, Nat.reducePow]; omega)
++    | (left; omega)
++    | (right; simp only [VerdictKit.v20, VerdictKit.v00, VerdictKit.v0x]; omega)
++  obtain ⟨_, _, inv, run⟩ := key))
++
++set_option hygiene false in
++/-- The `MSTORE` of a new free pointer. -/
++macro "vd_mfp" : tactic => `(tactic| (
++  with_reducible obtain ⟨_, _, inv, run⟩ :=
++    Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_mstore40_vp project inv run))
++
++set_option hygiene false in
++/-- The `MLOAD` of the free pointer. -/
++macro "vd_ml" : tactic => `(tactic| (
++  with_reducible obtain ⟨_, _, inv, run⟩ :=
++    Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_mload40_vp project inv run))
++
++set_option hygiene false in
++/-- A `KECCAK256`, keeping `VPtr`. -/
++macro "vd_kk" : tactic => `(tactic| (
++  obtain ⟨_, _, _, inv, run⟩ := Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_keccak_vp
++    project inv run))
++
++set_option hygiene false in
++/-- Any other `MLOAD`, keeping `VPtr`. -/
++macro "vd_mlx" : tactic => `(tactic| (
++  obtain ⟨_, _, _, _, inv, run⟩ := Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_mload_vp
++    project inv run))
++
++set_option hygiene false in
++macro "vd_m" : tactic => `(tactic| first | vd_y | vd_mfp | vd_ml | vd_ms | vd_kk | vd_mlx)
++
++set_option hygiene false in
++/-- Normalise the `List.set` terms a deep `SWAP` leaves on the stack of `run`. -/
++macro "vd_set" : tactic => `(tactic| (
++  simp only [List.set_cons_zero, List.set_cons_succ, Fin.isValue, Fin.val_zero, Fin.val_one,
++    Fin.val_two, Fin.coe_ofNat_eq_mod, Nat.reduceMod] at run))
++
++set_option hygiene false in
++/-- Every pure step up to the next node that needs care. -/
++macro "vd_ys" : tactic => `(tactic| repeat (first | vd_y | vd_set))
++
++set_option hygiene false in
++/-- Every step up to the next node that needs care, memory steps through `VPtr` named `inv`. -/
++macro "vd_go" : tactic => `(tactic| repeat (first | vd_y | vd_set | vd_mfp | vd_ml | vd_ms | vd_kk | vd_mlx))
++
++set_option hygiene false in
++/-- One step of a walk that keeps only `Mem.Wf` of memory (hypothesis `wf`). -/
++macro "ag_m" : tactic => `(tactic| first
++  | obtain ⟨_, _, wf, run⟩ :=
++      Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_mstore_wf project wf run
++  | obtain ⟨_, _, _, wf, run⟩ :=
++      Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_mload_wf project wf run
++  | obtain ⟨_, _, _, wf, run⟩ :=
++      Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_keccak_wf project wf run
++  | obtain ⟨_, _, wf, run⟩ :=
++      Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_returndatacopy_wf project wf run
++  | obtain ⟨_, run⟩ := Blanc.Lift.BrainChain.V370.Board.VerdictKit.rpw_timestamp project run)
++
++set_option hygiene false in
++/-- Every step up to the next node that needs care, memory kept only as `Mem.Wf` named `wf`. -/
++macro "ag_go" : tactic => `(tactic| repeat (first | vd_y | vd_set | ag_m))
+-- 
+2.43.0
+
