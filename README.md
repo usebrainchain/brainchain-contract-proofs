@@ -123,7 +123,7 @@ Not proved: that the record the DecisionLog returns names this task as its subje
 
 `./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `5ddc088`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
 
-`VERIFIED.md` records a run: 4 min 53 s on 8 cores with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
+`VERIFIED.md` records the runs. The latest took 4 min 23 s on 8 cores, with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
 
 `controls/` holds the statement mutants and the bytecode mutants; run them from `work/blanc` after a check. `tests/` holds the Foundry run of the deployed gate bytes and the mutant (`forge test` in `tests/`). `scripts/rebuild.sh` rebuilds the contracts from source and compares them with `onchain/`; `scripts/seats.sh` reads the seats.
 
@@ -137,7 +137,7 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
   BrainChainKit.Gate.unpause_requires_safe ../brainchain-contract-proofs/kits/gate/solutions/unpause_requires_safe.lean
 ```
 
-`kits/*/verdicts.json` records the checker's answer for every theorem.
+`kits/*/verdicts.json` records the checker's answer for every theorem. The board payment kits (`kits/board-acceptance`, `kits/board-ruling`, `kits/board-ruling-log`) pin the twenty-patch model and were last checked with lean-check v0.3.1.
 
 ## Layout
 

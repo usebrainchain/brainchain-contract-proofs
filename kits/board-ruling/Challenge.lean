@@ -12,13 +12,15 @@ file.
 A task's record sits at `keccak256(id ‖ 10)`: its first word holds the poster (low 20 bytes), its
 second word the bounty (low 16 bytes), the status (byte 24) and the accepted flag (byte 25). An
 appeal record sits at `keccak256(id ‖ 11)`: its second word holds the appellant, its third the
-appeal bond, and byte 18 of its first word the ruling's payment flag. The premises are those of the
-other TaskBoard kits: no reply to a `CALL` or `STATICCALL` of the frame is 2^200 bytes or longer
-(the EVM's gas rule guarantees it; the model does not). Each statement is about every `CALL` a
+appeal bond, and byte 18 of its first word the ruling's payment flag. The premise is that of the
+other TaskBoard kits: every reply the frame receives from its own `CALL` and `STATICCALL` nodes
+before `N` is shorter than 2^200 bytes (`CallReplies R N`; the EVM's gas rule guarantees it, the
+model does not). Each statement is about every `CALL` a
 frame running `rule(id, decisionId)` or `ruleAppeal(id, decisionId)` executes (`N` on the frame's
 own chain, at an instruction `.exec x`), whether or not the frame later succeeds. In `rule` it is
 the release call to the staking contract, the refund to the poster or the fee and payee transfers
-of a payout, for a payment flag that is the task's accepted flag as the board read it, or 0, or 1.
+of a payout, for a payment flag that is the task's accepted flag as the board read it, or 0, or 1;
+the flag and the bounty are read from the world at nodes of the frame's own run (`RunNode`).
 In `ruleAppeal` it is also the appeal bond's transfer, to one of four addresses the board stored.
 The ruling check's three reads of the DecisionLog are `STATICCALL`s and are not counted. Nothing is
 claimed about what the DecisionLog returned, about the stored words being rewritten between
@@ -30,39 +32,43 @@ usebrainchain/brainchain-contract-proofs.
 
 namespace BrainChainKit.BoardRuling
 
-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.BrainChain.Board Blanc.Lift.RunReplies
 
 theorem rule_pays_on_ruling {R N : Exec.Deriv}
     (pc : R.pc = 0) (onCode : R.sevm.code = code)
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
-    x = .call → ∃ (d3 d4 : Devm) (pay : B256),
-      (pay = acceptedOf (d3.getStorVal R.sevm.currentTarget
+    x = .call → ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
+      RunNode R N F₃ ∧
+      (pay = acceptedOf (F₃.devm.getStorVal R.sevm.currentTarget
           (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∨ pay = 0 ∨ pay = 1) ∧
+      RunNode R N F₄ ∧
       PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
+        (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
 
 theorem ruleAppeal_pays_on_ruling {R N : Exec.Deriv}
     (pc : R.pc = 0) (onCode : R.sevm.code = code)
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleAppealSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call →
-      (∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
-        (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
-      ∃ (d3 d4 : Devm) (pay : B256),
-        (pay = ruledOf (d3.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+      (∃ F : Exec.Deriv, RunNode R N F ∧
+        BondOutcome R.sevm F.devm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+          (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+      ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
+        RunNode R N F₃ ∧
+        (pay = ruledOf (F₃.devm.getStorVal R.sevm.currentTarget
+            (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
           pay = 0 ∨ pay = 1) ∧
+        RunNode R N F₄ ∧
         PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-          (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
+          (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
 
 end BrainChainKit.BoardRuling

@@ -26,6 +26,8 @@ The gate fixes the owners' account (`0x8d4b5d7e287ddf83c440a19b2dd6037f58723660`
 
 Every theorem below is about the bytes in the table, for any caller, calldata and starting storage, under the premises the repository's README lists for set 3.6.0 (a call frame that starts at the first instruction with an empty stack and memory, on a fork the model covers). Some add premises that two storage slots computed with Keccak-256 differ, or that the replies the frame itself receives are shorter than 2^200 bytes. `Board/Premises.lean` shows each of these premises can hold. `CLAIMS.md` gives each theorem's premises, its file and the line of `lean/Claims.lean` that pins its exact statement.
 
+Until 23 December 2026, seventeen of these theorems (the nine payment theorems carried over from set 3.6.0, `rule_pays_only_verified`, `ruleAppeal_pays_only_verified` and the six verdict theorems) took a reply premise that bounded every reply the model allows from any machine state. `Board.runFree_replies_refuted` proves that premise false for every frame that can still make a call, so those statements said nothing about such frames. They now bound only the replies the frame itself receives, read the words they name from nodes of the frame's own run, and the verdict theorems name the frame's own `STATICCALL` to address 1 where they named an answer from an arbitrary world.
+
 ### Carried over from set 3.6.0
 
 40 of the 42 theorems proved for set 3.6.0 hold again on these bytes with the same name and the same statement, read against the new code:
