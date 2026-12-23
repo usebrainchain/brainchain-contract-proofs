@@ -4,7 +4,7 @@
 
 ## check.sh
 
-Latest run, on 23 December 2026 on a 12-core Apple silicon Mac (macOS), with the toolchain, the Mathlib cache and the modules built by an earlier run in `work/`: `./check.sh` PASS in 6 min 25 s, 28 theorems, 64 pinned statements, 62 modules replayed, axioms standard, head `0cfa8e9a`.
+`lean/Axioms.lean` lists 28 theorems and `lean/Claims.lean` pins 64 statements; `./check.sh` passes on them at head `0cfa8e9a` (23 December).
 
 Ninth to nineteenth patches (2 and 3 December): `./check.sh` passed after each, the last in 4 min 53 s with 62 modules replayed, head `0cfa8e9a`. Of the theorems they add, five are among the 28: `finalize_no_call_status6` and `finalize_no_call_status7` (finalizing a task stored as Paid or Refunded reaches no `CALL`, since `finalize` reverts there), `bond114_call` (an appeal bond payout entered with a zero first argument makes only the bond's transfer to the appellant), `bond114_gen_call` (entered with any first argument, it pays one of four stored addresses and leaves storage unchanged up to the call) and `req148_inside` (the ruling check reaches no external instruction other than a `STATICCALL`, shown by a closed-set check, `ExecsOkSet`, `decide +kernel`). The payout theorems for accepted and ruled tasks are in progress.
 
