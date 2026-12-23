@@ -16,6 +16,7 @@ import Blanc.Lift.BrainChain.Board.AppealPays
 import Blanc.Lift.BrainChain.Board.RulingLog
 import Blanc.Lift.BrainChain.Board.RulePaysLog
 import Blanc.Lift.BrainChain.Board.AppealLog
+import Blanc.Lift.BrainChain.Board.Premises
 
 /-!
 # Axioms behind every headline theorem
@@ -55,8 +56,29 @@ import Blanc.Lift.BrainChain.Board.AppealLog
 #print axioms Blanc.Lift.BrainChain.Board.safeTransfer_call
 #print axioms Blanc.Lift.BrainChain.Board.settle_refund
 #print axioms Blanc.Lift.BrainChain.Board.finalize_refunds_poster
+#print axioms Blanc.Lift.BrainChain.Board.safeTransfer_returned
+#print axioms Blanc.Lift.BrainChain.Board.settle_pay
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_graded
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_disputed
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_ruled
 #print axioms Blanc.Lift.BrainChain.Board.bond114_call
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_appealed
 #print axioms Blanc.Lift.BrainChain.Board.finalize_no_call_status6
 #print axioms Blanc.Lift.BrainChain.Board.finalize_no_call_status7
+#print axioms Blanc.Lift.BrainChain.Board.finalize_pays_on_acceptance
+#print axioms Blanc.Lift.BrainChain.Board.req148_returned
 #print axioms Blanc.Lift.BrainChain.Board.req148_inside
 #print axioms Blanc.Lift.BrainChain.Board.bond114_gen_call
+#print axioms Blanc.Lift.BrainChain.Board.bond114_gen_returned
+#print axioms Blanc.Lift.BrainChain.Board.rule_pays_on_ruling
+#print axioms Blanc.Lift.BrainChain.Board.ruleAppeal_pays_on_ruling
+#print axioms Blanc.Lift.BrainChain.Board.req148F_returned
+#print axioms Blanc.Lift.BrainChain.Board.rule_pays_on_ruling_by_log
+#print axioms Blanc.Lift.BrainChain.Board.ruleAppeal_pays_on_ruling_by_log
+
+-- The premises are met, and the run-free premises they replace are false.
+#print axioms Blanc.Lift.BrainChain.Board.taskSlot_witness
+#print axioms Blanc.Lift.BrainChain.Executor.changeSlot_witness
+#print axioms Blanc.Lift.BrainChain.Board.replies_witness
+#print axioms Blanc.Lift.BrainChain.Board.runFree_replies_refuted
+#print axioms Blanc.Lift.BrainChain.Board.free_word
