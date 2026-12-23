@@ -1,0 +1,2193 @@
+From 3f37890a862a6045063612fadc2addc9ee454141 Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Wed, 23 Dec 2026 03:00:00 +0000
+Subject: [PATCH 24/25] brainchain: payments bound only the frame's own replies
+ and read the run's own nodes
+
+The payment theorems took a premise bounding every reply Ninst.Run allows from any machine state, which is false of every frame that may still call (runFree_replies_refuted). They now bound the replies of the CALL and STATICCALL nodes the frame executes before the call (CallReplies), read the flags and the bounty from worlds at nodes of the frame's own run (RunNode) in place of a world tied to nothing, and state each DecisionLog read as a STATICCALL node of that run (StaticReply). Board/Premises.lean shows the slot and reply premises hold.
+---
+ Blanc/Lift/BrainChain/Board/AppealLog.lean    | 117 ++++--
+ Blanc/Lift/BrainChain/Board/AppealPays.lean   |  62 ++-
+ Blanc/Lift/BrainChain/Board/AppealWalk.lean   |  62 +--
+ Blanc/Lift/BrainChain/Board/FinalizeAll.lean  |  16 +-
+ .../BrainChain/Board/FinalizeAppealed.lean    |  55 +--
+ Blanc/Lift/BrainChain/Board/FinalizePay.lean  |  31 +-
+ .../Lift/BrainChain/Board/FinalizeRuled.lean  |  17 +-
+ Blanc/Lift/BrainChain/Board/Premises.lean     |  88 ++++
+ Blanc/Lift/BrainChain/Board/RulePays.lean     |  49 ++-
+ Blanc/Lift/BrainChain/Board/RulePaysLog.lean  |  84 ++--
+ Blanc/Lift/BrainChain/Board/RuleWalk.lean     |  25 +-
+ Blanc/Lift/BrainChain/Board/RulingLog.lean    |  29 +-
+ Blanc/Lift/BrainChain/Board/TailLog.lean      |  10 +-
+ Blanc/Lift/RunReplies.lean                    | 381 ++++++++++++++++++
+ Blanc/Lift/RunRepliesRefute.lean              | 294 ++++++++++++++
+ 15 files changed, 1094 insertions(+), 226 deletions(-)
+ create mode 100644 Blanc/Lift/BrainChain/Board/Premises.lean
+ create mode 100644 Blanc/Lift/RunReplies.lean
+ create mode 100644 Blanc/Lift/RunRepliesRefute.lean
+
+diff --git a/Blanc/Lift/BrainChain/Board/AppealLog.lean b/Blanc/Lift/BrainChain/Board/AppealLog.lean
+index 9d4c6d7..eb86d80 100644
+--- a/Blanc/Lift/BrainChain/Board/AppealLog.lean
++++ b/Blanc/Lift/BrainChain/Board/AppealLog.lean
+@@ -1,9 +1,10 @@
+ import Blanc.Lift.BrainChain.Board.RulePaysLog
+ import Blanc.Lift.BrainChain.Board.AppealPays
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- Whether a confident second ruling overturns the standing one: the record's answer word is `1`
+ differently from the standing ruling's flag `pays` (as `eq` reports it, `0` when they differ). -/
+@@ -43,8 +44,10 @@ theorem ent9F_calls (fork : CoveredFork sevm.benvStat.fork)
+       ⟨St b (w0 :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: w7 :: ρ :: S) M G, t_0ec4_c9, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) →
+-      (∃ b' : Devm, BondOutcome sevm b' T.d w5 w4) ∨ ∃ (d3' : Devm) (pay : B256),
+-        ((w0 = 0 ∧ pay = ruledOf (b.getStorVal sevm.currentTarget w4)) ∨
++      (∃ b' : Devm, StateBefore P cert.prog sevm T b' ∧ BondOutcome sevm b' T.d w5 w4) ∨
++        ∃ (d3' : Devm) (pay : B256),
++        StateBefore P cert.prog sevm T d3' ∧ ((w0 = 0 ∧
++          pay = ruledOf (b.getStorVal sevm.currentTarget w4)) ∨
+           (w0 ≠ 0 ∧ pay = B256.eqCheck (ruledOf (b.getStorVal sevm.currentTarget w4)) 0)) ∧
+         PayOutcome sevm T.d w5 pay (d3'.getStorVal sevm.currentTarget (w5 + Bytes.toB256 [1])) := by
+   unfold t_0ec4_c9 at run
+@@ -71,9 +74,9 @@ theorem ent9F_calls (fork : CoveredFork sevm.benvStat.fork)
+     cases entry
+     have key := ent10_calls project fork hrep hrepS inv lo hq run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', h⟩
++    rcases key hc with h | ⟨d3', s3', h⟩
+     · exact Or.inl h
+-    · exact Or.inr ⟨d3', _, Or.inl ⟨hb0, rfl⟩, h⟩
++    · exact Or.inr ⟨d3', _, s3', Or.inl ⟨hb0, rfl⟩, h⟩
+   · unfold t_0edd_c9 at run
+     obtain ⟨_, run⟩ := rr_dest run hT
+     rqb (ri_dup rfl)
+@@ -88,9 +91,9 @@ theorem ent9F_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb ri_iszero
+     have key := ent10_calls project fork hrep hrepS inv lo hq run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', h⟩
++    rcases key hc with h | ⟨d3', s3', h⟩
+     · exact Or.inl h
+-    · exact Or.inr ⟨d3', _, Or.inr ⟨hb1, rfl⟩, h⟩
++    · exact Or.inr ⟨d3', _, s3', Or.inr ⟨hb1, rfl⟩, h⟩
+ 
+ include project in
+ /-- The body of `ruleAppeal` (entry 93). -/
+@@ -103,14 +106,16 @@ theorem appeal93F_calls (fork : CoveredFork sevm.benvStat.fork)
+     (∃ f, T.f = .next (.exec .call) f) →
+       ∃ (out1 out2 : Bytes), 0xc0 ≤ out2.length ∧
+         addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+-        (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+-        (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ dd.toBytes) out2) ∧
+-        (∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++        (StaticStep P sevm decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++        (StaticStep P sevm decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ dd.toBytes) out2) ∧
++        (∃ (out3 : Bytes) (s : B256), (StaticStep P sevm decisionLogAdr
+           ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
+           logWordAt out3 0 = dd) ∧
+-        ((∃ b' : Devm, BondOutcome sevm b' T.d (taskSlot tid) (mapSlot tid (Bytes.toB256 [11]))) ∨
++        ((∃ b' : Devm, StateBefore P cert.prog sevm T b' ∧
++            BondOutcome sevm b' T.d (taskSlot tid) (mapSlot tid (Bytes.toB256 [11]))) ∨
+           ∃ (d3 d4 : Devm) (pay : B256),
+-            AppealFlag sevm d3 tid out2 pay ∧
++            StateBefore P cert.prog sevm T d3 ∧ AppealFlag sevm d3 tid out2 pay ∧
++              StateBefore P cert.prog sevm T d4 ∧
+             PayOutcome sevm T.d (taskSlot tid) pay
+               (d4.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1]))) := by
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+@@ -278,6 +283,7 @@ theorem appeal93F_calls (fork : CoveredFork sevm.benvStat.fork)
+   obtain ⟨-, e⟩ := St.of_pop1 pop
+   obtain ⟨d2, M', G', r, q, out1, out2, rfl, inv', lo', hi', hlen, hr250, hcl, ans1, ans2, out3, s3, ans3, hv3⟩ :=
+     req148F_returned project fork hrepS (ptrInv_scratch2 _ _ _) (by decide) (by decide) (e ▸ callee)
++  have seen2 : StateBefore P cert.prog sevm T d2 := ⟨_, run, St_state _ _ _ _⟩
+   unfold t_0e7f_c93 at run
+   obtain ⟨_, run⟩ := rr_dest run hT
+   rqb ri_push
+@@ -350,9 +356,10 @@ theorem appeal93F_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb ri_iszero
+     have key := ent9F_calls project fork hrep hrepS inv''.toPtrInv lo' hq3 run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', pay, hp, h⟩
++    rcases key hc with h | ⟨d3', pay, s3', hp, h⟩
+     · exact ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inl h⟩
+-    · refine ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inr ⟨d2, d3', pay, ?_, h⟩⟩
++    · refine ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inr ⟨d2, d3', pay, seen2,
++        ?_, s3', h⟩⟩
+       have hnl := B256.not_lt_of_ltCheck_eq_zero hq0
+       rcases hp with ⟨h0, hpay⟩ | ⟨h0, hpay⟩
+       · right
+@@ -368,9 +375,10 @@ theorem appeal93F_calls (fork : CoveredFork sevm.benvStat.fork)
+     cases hk
+     have key := ent9F_calls project fork hrep hrepS inv'.toPtrInv lo' hq3 run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', pay, hp, h⟩
++    rcases key hc with h | ⟨d3', pay, s3', hp, h⟩
+     · exact ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inl h⟩
+-    · refine ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inr ⟨d2, d3', pay, ?_, h⟩⟩
++    · refine ⟨out1, out2, hlen, hcl, ans1, ans2, ⟨out3, s3, ans3, hv3⟩, Or.inr ⟨d2, d3', pay, seen2,
++        ?_, s3', h⟩⟩
+       have hl := B256.lt_of_ltCheck_ne_zero hq1
+       rcases hp with ⟨h0, hpay⟩ | ⟨h0, hpay⟩
+       · right
+@@ -384,46 +392,51 @@ end Walk
+ 
+ set_option maxRecDepth 100000 in
+ set_option maxHeartbeats 3000000 in
+-/-- **An appealed ruling pays only as the DecisionLog's second record says.**  In a
+-`ruleAppeal(id, decisionId)` frame that starts at `pc = 0` with the board's code, every `CALL` any run
+-executes (prefix reach, no success premise) is either the transfer of the appeal bond (`BondOutcome`:
+-the amount is the low 16 bytes of the appeal record's third word, the recipient one of four addresses
++/-- **An appealed ruling pays only as the DecisionLog's second record says.**  In a `ruleAppeal(id,
++decisionId)` frame that starts at `pc = 0` with the board's code, every `CALL` any run executes
++(prefix reach, no success premise) is either the transfer of the appeal bond (`BondOutcome`: the
++amount is the low 16 bytes of the appeal record's third word, the recipient one of four addresses
+ the board stored) or a settlement of the task (`PayOutcome`) for a flag that is a function of the
+-record the DecisionLog returned (`AppealFlag`): the standing ruling's flag, reversed exactly when the
+-confidence reaches the task's threshold and the record's answer disagrees with it. The run made two
+-successful `STATICCALL`s to the DecisionLog at `decisionLogAdr`, `brain()` (whose reply is the caller)
+-and `get(decisionId)`. The bounty is the one the board stored when the settlement began; the history of
+-the stored words, the third `STATICCALL` and the choice of the bond's recipient are not claimed.
+-Premises: every reply to a `CALL` or `STATICCALL` is shorter than `2 ^ 200` bytes. -/
++record the DecisionLog returned (`AppealFlag`): the standing ruling's flag, reversed exactly when
++the confidence reaches the task's threshold and the record's answer disagrees with it. The run made
++two successful `STATICCALL`s to the DecisionLog at `decisionLogAdr`, `brain()` (whose reply is the
++caller) and `get(decisionId)`, each a `STATICCALL` node of the frame's own run before the call whose
++reply the DecisionLog, called from that node's world, gives (`StaticReply`), as is the third (the
++confirmation read). The bond's words, the threshold, the flags and the bounty are read from the
++world at nodes of the same run; the bounty is the one the board stored when the settlement began.
++The history of the stored words and the choice of the bond's recipient are not claimed. Premises:
++every reply to a `CALL` or `STATICCALL` the frame executes before the call is shorter than `2 ^ 200`
++bytes (`CallReplies`). -/
+ theorem ruleAppeal_pays_on_ruling_by_log {R N : Exec.Deriv}
+     (pc : R.pc = 0) (onCode : R.sevm.code = code)
+     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+     (selector : Sevm.selector R.sevm = ruleAppealSelector)
+     (fork : CoveredFork R.sevm.benvStat.fork)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+     x = .call →
+       ∃ (out1 out2 : Bytes), 0xc0 ≤ out2.length ∧
+         addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+-        (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+-        (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
+-          ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
+-        (∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
+-          ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
++        StaticReply R N decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1 ∧
++        StaticReply R N decisionLogAdr
++          ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2 ∧
++        (∃ (out3 : Bytes) (s : B256), StaticReply R N decisionLogAdr
++          ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3 ∧
+           logWordAt out3 0 = Sevm.argWord R.sevm 1) ∧
+-        ((∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
+-            (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+-          ∃ (d3 d4 : Devm) (pay : B256),
+-            AppealFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
++        ((∃ F : Exec.Deriv, RunNode R N F ∧
++            BondOutcome R.sevm F.devm N.devm (taskSlot (Sevm.argWord R.sevm 0))
++              (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
++          ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
++            RunNode R N F₃ ∧ AppealFlag R.sevm F₃.devm (Sevm.argWord R.sevm 0) out2 pay ∧
++            RunNode R N F₄ ∧
+             PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+-              (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) := by
++              (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) := by
+   have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
+     unfold Sevm.argWord
+     congr 1
+   rw [arg]
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -436,7 +449,7 @@ theorem ruleAppeal_pays_on_ruling_by_log {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       ruleAppealSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -450,7 +463,7 @@ theorem ruleAppeal_pays_on_ruling_by_log {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -530,12 +543,28 @@ theorem ruleAppeal_pays_on_ruling_by_log {R N : Exec.Deriv}
+   replace hT := AtExec.below.mp hT
+   intro hx
+   subst hx
+-  have key := appeal93F_calls project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++  have key := appeal93F_calls project fork (fun h => CallReplies.call replies h)
++      (fun h => CallReplies.staticcall replies h)
+     run hT ⟨g, hf⟩
+   have e11 : Bytes.toB256 [11] = 11 := by decide
+   rw [e11] at key
+-  rw [← hd]
+-  exact key
++  obtain ⟨out1, out2, hlen, hcl, a1, a2, ⟨out3, s, a3, hv⟩, rest⟩ := key
++  refine ⟨out1, out2, hlen, hcl, a1.reply, a2.reply, ⟨out3, s, a3.reply, hv⟩, ?_⟩
++  rcases rest with ⟨b', sb, bo⟩ | ⟨d3, d4, pay, s3, flag, s4, po⟩
++  · obtain ⟨F, nF, eF⟩ := sb.node chain hd
++    refine Or.inl ⟨F, nF, ?_⟩
++    unfold BondOutcome at bo ⊢
++    simp only [getStorVal_congr eF]
++    rw [← hd]
++    exact bo
++  · obtain ⟨F₃, n3, e3⟩ := s3.node chain hd
++    obtain ⟨F₄, n4, e4⟩ := s4.node chain hd
++    refine Or.inr ⟨F₃, F₄, pay, n3, ?_, n4, ?_⟩
++    · unfold AppealFlag at flag ⊢
++      simp only [getStorVal_congr e3]
++      exact flag
++    · rw [getStorVal_congr e4, ← hd]
++      exact po
+ 
+ 
+ end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/AppealPays.lean b/Blanc/Lift/BrainChain/Board/AppealPays.lean
+index 179e799..9e8128f 100644
+--- a/Blanc/Lift/BrainChain/Board/AppealPays.lean
++++ b/Blanc/Lift/BrainChain/Board/AppealPays.lean
+@@ -1,45 +1,50 @@
+ import Blanc.Lift.BrainChain.Board.AppealWalk
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- `ruleAppeal(uint256,uint256)`. -/
+ def ruleAppealSelector : B256 := 0x2347d4d5
+ 
+ set_option maxRecDepth 100000 in
+ set_option maxHeartbeats 3000000 in
+-/-- **An appealed ruling pays only as its flag allows.**  In a `ruleAppeal(id, decisionId)` frame that
+-starts at `pc = 0` with the board's code, every `CALL` any run executes (prefix reach, no success
+-premise) is either the transfer of the appeal bond (`BondOutcome`: the amount is the low 16 bytes of
+-the appeal record's third word, the recipient one of four addresses the board stored) or a
++/-- **An appealed ruling pays only as its flag allows.**  In a `ruleAppeal(id, decisionId)` frame
++that starts at `pc = 0` with the board's code, every `CALL` any run executes (prefix reach, no
++success premise) is either the transfer of the appeal bond (`BondOutcome`: the amount is the low 16
++bytes of the appeal record's third word, the recipient one of four addresses the board stored) or a
+ settlement of the task (`PayOutcome`) for a flag that is the appeal record's ruled flag as the board
+-read it, or `0`, or `1`, with the bounty as the board stored it when the settlement began.
+-Premises: every reply to a `CALL` or `STATICCALL` is shorter than `2 ^ 200` bytes. The ruling
+-check's reads (three `STATICCALL`s to the DecisionLog) are not `CALL`s and are not counted here; what
+-the DecisionLog returned is not tracked, and neither is the history of the stored words. -/
++read it, or `0`, or `1`, with the bounty as the board stored it when the settlement began. The
++bond's words, the ruled flag and the bounty are read from the world at nodes of the frame's own run
++before the call. Premises: every reply to a `CALL` or `STATICCALL` the frame executes before the
++call is shorter than `2 ^ 200` bytes (`CallReplies`). The ruling check's reads (three `STATICCALL`s
++to the DecisionLog) are not `CALL`s and are not counted here; what the DecisionLog returned is not
++tracked, and neither is the history of the stored words. -/
+ theorem ruleAppeal_pays_on_ruling {R N : Exec.Deriv}
+     (pc : R.pc = 0) (onCode : R.sevm.code = code)
+     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+     (selector : Sevm.selector R.sevm = ruleAppealSelector)
+     (fork : CoveredFork R.sevm.benvStat.fork)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+     x = .call →
+-      (∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
+-        (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+-      ∃ (d3 d4 : Devm) (pay : B256),
+-        (pay = ruledOf (d3.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
++      (∃ F : Exec.Deriv, RunNode R N F ∧
++        BondOutcome R.sevm F.devm N.devm (taskSlot (Sevm.argWord R.sevm 0))
++          (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
++      ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
++        RunNode R N F₃ ∧
++        (pay = ruledOf (F₃.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)) ∨
+           pay = 0 ∨ pay = 1) ∧
++        RunNode R N F₄ ∧
+         PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+-          (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := by
++          (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := by
+   have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
+     unfold Sevm.argWord
+     congr 1
+   rw [arg]
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -52,7 +57,7 @@ theorem ruleAppeal_pays_on_ruling {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       ruleAppealSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -66,7 +71,7 @@ theorem ruleAppeal_pays_on_ruling {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -146,11 +151,24 @@ theorem ruleAppeal_pays_on_ruling {R N : Exec.Deriv}
+   replace hT := AtExec.below.mp hT
+   intro hx
+   subst hx
+-  have key := appeal93_calls project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++  have key := appeal93_calls project fork (fun h => CallReplies.call replies h)
++      (fun h => CallReplies.staticcall replies h)
+     run hT ⟨g, hf⟩
+   have e11 : Bytes.toB256 [11] = 11 := by decide
+   rw [e11] at key
+-  rw [← hd]
+-  exact key
++  rcases key with ⟨b', sb, bo⟩ | ⟨d3, d4, pay, s3, hp, s4, po⟩
++  · obtain ⟨F, nF, eF⟩ := sb.node chain hd
++    refine Or.inl ⟨F, nF, ?_⟩
++    unfold BondOutcome at bo ⊢
++    simp only [getStorVal_congr eF]
++    rw [← hd]
++    exact bo
++  · obtain ⟨F₃, n3, e3⟩ := s3.node chain hd
++    obtain ⟨F₄, n4, e4⟩ := s4.node chain hd
++    refine Or.inr ⟨F₃, F₄, pay, n3, ?_, n4, ?_⟩
++    · simp only [getStorVal_congr e3]
++      exact hp
++    · rw [getStorVal_congr e4, ← hd]
++      exact po
+ 
+ end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/AppealWalk.lean b/Blanc/Lift/BrainChain/Board/AppealWalk.lean
+index 916de62..c5ef787 100644
+--- a/Blanc/Lift/BrainChain/Board/AppealWalk.lean
++++ b/Blanc/Lift/BrainChain/Board/AppealWalk.lean
+@@ -1,8 +1,9 @@
+ import Blanc.Lift.BrainChain.Board.RuleWalk
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ theorem scratch_hash_second (x y k : B256) :
+     (((((((freeMem.write (Bytes.toB256 []).toNat x.toBytes).write (Bytes.toB256 [0x20]).toNat
+@@ -83,7 +84,7 @@ theorem ent11_calls (fork : CoveredFork sevm.benvStat.fork)
+         d6 :: d7 :: ρ :: S) M G, t_0f50_c11, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) →
+-      BondOutcome sevm b T.d c2 c1 ∨ ∃ d3' : Devm,
++      BondOutcome sevm b T.d c2 c1 ∨ ∃ d3' : Devm, StateBefore P cert.prog sevm T d3' ∧
+         PayOutcome sevm T.d d5 d0 (d3'.getStorVal sevm.currentTarget (d5 + Bytes.toB256 [1])) := by
+   unfold t_0f50_c11 at run
+   obtain ⟨_, run⟩ := rr_dest run hT
+@@ -134,12 +135,14 @@ theorem ent11_calls (fork : CoveredFork sevm.benvStat.fork)
+       rqb ri_and
+       have h250 : (2 : Nat) ^ 249 + 2 ^ 201 < 2 ^ 250 := by norm_num
+       intro hc
+-      exact Or.inr ⟨_, ent12_calls project fork hrep hrepS inv' lo' (by omega) run hT hc⟩
++      exact Or.inr ⟨_, ⟨_, run, St_state _ _ _ _⟩,
++          ent12_calls project fork hrep hrepS inv' lo' (by omega) run hT hc⟩
+     · rw [show cert.prog[12]? = some t_0f6f_c12 from rfl] at hk
+       cases hk
+       have h250 : (2 : Nat) ^ 249 + 2 ^ 201 < 2 ^ 250 := by norm_num
+       intro hc
+-      exact Or.inr ⟨_, ent12_calls project fork hrep hrepS inv' lo' (by omega) run hT hc⟩
++      exact Or.inr ⟨_, ⟨_, run, St_state _ _ _ _⟩,
++          ent12_calls project fork hrep hrepS inv' lo' (by omega) run hT hc⟩
+ 
+ include project in
+ /-- The event of `ruleAppeal` (entry 116) and the branch into its tail. -/
+@@ -153,8 +156,9 @@ theorem ent116_calls (fork : CoveredFork sevm.benvStat.fork)
+         t_0f37_c116, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) →
+-      (∃ b' : Devm, BondOutcome sevm b' T.d u9 u8) ∨ ∃ d3' : Devm,
+-        PayOutcome sevm T.d u9 u4 (d3'.getStorVal sevm.currentTarget (u9 + Bytes.toB256 [1])) := by
++      (∃ b' : Devm, StateBefore P cert.prog sevm T b' ∧ BondOutcome sevm b' T.d u9 u8) ∨
++        ∃ d3' : Devm, StateBefore P cert.prog sevm T d3' ∧
++          PayOutcome sevm T.d u9 u4 (d3'.getStorVal sevm.currentTarget (u9 + Bytes.toB256 [1])) := by
+   have n4 := n4'
+   have n32 := n32'
+   have n36 := n36'
+@@ -185,15 +189,15 @@ theorem ent116_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb (ri_dup rfl)
+     rqb ri_iszero
+     intro hc
+-    rcases ent11_calls project fork hrep hrepS inv lo hq run hT hc with h | ⟨d3', h⟩
+-    · exact Or.inl ⟨_, h⟩
+-    · exact Or.inr ⟨d3', h⟩
++    rcases ent11_calls project fork hrep hrepS inv lo hq run hT hc with h | ⟨d3', s3', h⟩
++    · exact Or.inl ⟨_, ⟨_, run, St_state _ _ _ _⟩, h⟩
++    · exact Or.inr ⟨d3', s3', h⟩
+   · rw [show cert.prog[11]? = some t_0f50_c11 from rfl] at hk
+     cases hk
+     intro hc
+-    rcases ent11_calls project fork hrep hrepS inv lo hq run hT hc with h | ⟨d3', h⟩
+-    · exact Or.inl ⟨_, h⟩
+-    · exact Or.inr ⟨d3', h⟩
++    rcases ent11_calls project fork hrep hrepS inv lo hq run hT hc with h | ⟨d3', s3', h⟩
++    · exact Or.inl ⟨_, ⟨_, run, St_state _ _ _ _⟩, h⟩
++    · exact Or.inr ⟨d3', s3', h⟩
+ 
+ include project in
+ /-- The event's words in memory (entry 10), then entry 116. -/
+@@ -206,8 +210,9 @@ theorem ent10_calls (fork : CoveredFork sevm.benvStat.fork)
+       ⟨St b (v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 :: v8 :: ρ :: S) M G, t_0eeb_c10, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) →
+-      (∃ b' : Devm, BondOutcome sevm b' T.d v6 v5) ∨ ∃ d3' : Devm,
+-        PayOutcome sevm T.d v6 v0 (d3'.getStorVal sevm.currentTarget (v6 + Bytes.toB256 [1])) := by
++      (∃ b' : Devm, StateBefore P cert.prog sevm T b' ∧ BondOutcome sevm b' T.d v6 v5) ∨
++        ∃ d3' : Devm, StateBefore P cert.prog sevm T d3' ∧
++          PayOutcome sevm T.d v6 v0 (d3'.getStorVal sevm.currentTarget (v6 + Bytes.toB256 [1])) := by
+   have n4 := n4'
+   have n32 := n32'
+   have n36 := n36'
+@@ -271,8 +276,10 @@ theorem ent9_calls (fork : CoveredFork sevm.benvStat.fork)
+       ⟨St b (w0 :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: w7 :: ρ :: S) M G, t_0ec4_c9, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) →
+-      (∃ b' : Devm, BondOutcome sevm b' T.d w5 w4) ∨ ∃ (d3' : Devm) (pay : B256),
+-        (pay = ruledOf (b.getStorVal sevm.currentTarget w4) ∨ pay = 0 ∨ pay = 1) ∧
++      (∃ b' : Devm, StateBefore P cert.prog sevm T b' ∧ BondOutcome sevm b' T.d w5 w4) ∨
++        ∃ (d3' : Devm) (pay : B256),
++        StateBefore P cert.prog sevm T d3' ∧ (pay = ruledOf (b.getStorVal sevm.currentTarget w4) ∨
++          pay = 0 ∨ pay = 1) ∧
+         PayOutcome sevm T.d w5 pay (d3'.getStorVal sevm.currentTarget (w5 + Bytes.toB256 [1])) := by
+   unfold t_0ec4_c9 at run
+   obtain ⟨_, run⟩ := rr_dest run hT
+@@ -298,9 +305,9 @@ theorem ent9_calls (fork : CoveredFork sevm.benvStat.fork)
+     cases entry
+     have key := ent10_calls project fork hrep hrepS inv lo hq run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', h⟩
++    rcases key hc with h | ⟨d3', s3', h⟩
+     · exact Or.inl h
+-    · exact Or.inr ⟨d3', _, Or.inl rfl, h⟩
++    · exact Or.inr ⟨d3', _, s3', Or.inl rfl, h⟩
+   · unfold t_0edd_c9 at run
+     obtain ⟨_, run⟩ := rr_dest run hT
+     rqb (ri_dup rfl)
+@@ -315,9 +322,9 @@ theorem ent9_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb ri_iszero
+     have key := ent10_calls project fork hrep hrepS inv lo hq run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', h⟩
++    rcases key hc with h | ⟨d3', s3', h⟩
+     · exact Or.inl h
+-    · exact Or.inr ⟨d3', _, Or.inr (eqCheck_cases _ _), h⟩
++    · exact Or.inr ⟨d3', _, s3', Or.inr (eqCheck_cases _ _), h⟩
+ 
+ include project in
+ /-- The body of `ruleAppeal` (entry 93). -/
+@@ -328,10 +335,11 @@ theorem appeal93_calls (fork : CoveredFork sevm.benvStat.fork)
+     (run : Reach P cert.prog sevm ⟨St b (dd :: tid :: ρ :: S) freeMem G, t_0d83_c93, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) →
+-      (∃ b' : Devm, BondOutcome sevm b' T.d (taskSlot tid) (mapSlot tid (Bytes.toB256 [11]))) ∨
+-      ∃ (d3 d4 : Devm) (pay : B256),
++      (∃ b' : Devm, StateBefore P cert.prog sevm T b' ∧
++        BondOutcome sevm b' T.d (taskSlot tid) (mapSlot tid (Bytes.toB256 [11]))) ∨
++      ∃ (d3 d4 : Devm) (pay : B256), StateBefore P cert.prog sevm T d3 ∧
+         (pay = ruledOf (d3.getStorVal sevm.currentTarget (mapSlot tid (Bytes.toB256 [11]))) ∨
+-          pay = 0 ∨ pay = 1) ∧
++          pay = 0 ∨ pay = 1) ∧ StateBefore P cert.prog sevm T d4 ∧
+         PayOutcome sevm T.d (taskSlot tid) pay
+           (d4.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1])) := by
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+@@ -561,16 +569,16 @@ theorem appeal93_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb ri_iszero
+     have key := ent9_calls project fork hrep hrepS inv'' lo' hq3 run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', pay, hp, h⟩
++    rcases key hc with h | ⟨d3', pay, s3', hp, h⟩
+     · exact Or.inl h
+-    · exact Or.inr ⟨_, d3', pay, hp, h⟩
++    · exact Or.inr ⟨_, d3', pay, ⟨_, run, St_state _ _ _ _⟩, hp, s3', h⟩
+   · rw [show cert.prog[9]? = some t_0ec4_c9 from rfl] at hk
+     cases hk
+     have key := ent9_calls project fork hrep hrepS inv' lo' hq3 run hT
+     intro hc
+-    rcases key hc with h | ⟨d3', pay, hp, h⟩
++    rcases key hc with h | ⟨d3', pay, s3', hp, h⟩
+     · exact Or.inl h
+-    · exact Or.inr ⟨_, d3', pay, hp, h⟩
++    · exact Or.inr ⟨_, d3', pay, ⟨_, run, St_state _ _ _ _⟩, hp, s3', h⟩
+ 
+ end Walk
+ 
+diff --git a/Blanc/Lift/BrainChain/Board/FinalizeAll.lean b/Blanc/Lift/BrainChain/Board/FinalizeAll.lean
+index 2c3272f..a239478 100644
+--- a/Blanc/Lift/BrainChain/Board/FinalizeAll.lean
++++ b/Blanc/Lift/BrainChain/Board/FinalizeAll.lean
+@@ -1,8 +1,9 @@
+ import Blanc.Lift.BrainChain.Board.FinalizeSettled
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- **A task is paid only on acceptance.**  For a `finalize(id)` frame whose task is stored in any status
+ from 1 to 9, every `CALL` any run of it executes is one of these, by the stored status: for Open,
+@@ -36,8 +37,7 @@ theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∨
+       statusOf (R.devm.getStorVal R.sevm.currentTarget
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+     x = .call →
+@@ -59,7 +59,7 @@ theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
+           (ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)))
+           (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) ∨
+       (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
+-        AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
++        AppealOutcome R N (taskSlot (Sevm.argWord R.sevm 0))
+           (mapSlot (Sevm.argWord R.sevm 0) 11))) := by
+   intro hx
+   rcases hstatus with h | h | h | h | h | h | h | h | h
+@@ -70,14 +70,14 @@ theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
+   · exact Or.inl ⟨Or.inr (Or.inr h), finalize_refunds_poster pc onCode stack memory selector fork
+       apart (Or.inr (Or.inr h)) chain external hx⟩
+   · exact Or.inr (Or.inl ⟨Or.inl h, finalize_pays_graded pc onCode stack memory selector fork apart h
+-      hrep hrepS chain external hx⟩)
++      replies chain external hx⟩)
+   · exact Or.inr (Or.inl ⟨Or.inr h, finalize_pays_disputed pc onCode stack memory selector fork apart h
+-      hrep hrepS chain external hx⟩)
++      replies chain external hx⟩)
+   · exact (finalize_no_call_status6 pc onCode stack memory selector fork apart h chain external hx).elim
+   · exact (finalize_no_call_status7 pc onCode stack memory selector fork apart h chain external hx).elim
+   · exact Or.inr (Or.inr (Or.inl ⟨h, finalize_pays_ruled pc onCode stack memory selector fork apart h
+-      apart11 hrep hrepS chain external hx⟩))
++      apart11 replies chain external hx⟩))
+   · exact Or.inr (Or.inr (Or.inr ⟨h, finalize_pays_appealed pc onCode stack memory selector fork apart h
+-      hrep hrepS chain external hx⟩))
++      replies chain external hx⟩))
+ 
+ end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/FinalizeAppealed.lean b/Blanc/Lift/BrainChain/Board/FinalizeAppealed.lean
+index 809134d..4c3d24e 100644
+--- a/Blanc/Lift/BrainChain/Board/FinalizeAppealed.lean
++++ b/Blanc/Lift/BrainChain/Board/FinalizeAppealed.lean
+@@ -1,19 +1,23 @@
+ import Blanc.Lift.BrainChain.Board.Bond
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- What a `CALL` of a `finalize` frame on an appealed task can be: the appeal bond's transfer to the
+ appellant (the address in the appeal record's second word, the amount the low 16 bytes of its third),
+ or, after the bond has been paid, any call of a settlement: the release, the refund or the fee and
+-payee transfers, for the ruling flag and the bounty as the board's storage held them when the
+-settlement began (a state `d3` after the bond transfer returned; its history is NOT claimed). -/
+-def AppealOutcome (sevm : Sevm) (d : Devm) (base a : B256) : Prop :=
+-  TransferAt d tokenWord (addrMask &&& d.getStorVal sevm.currentTarget (a + Bytes.toB256 [1]))
+-    (mask128 &&& d.getStorVal sevm.currentTarget (a + Bytes.toB256 [2])) ∨
+-  ∃ d3 : Devm, PayOutcome sevm d base (ruledOf (d3.getStorVal sevm.currentTarget a))
+-    (d3.getStorVal sevm.currentTarget (base + Bytes.toB256 [1]))
++payee transfers, for the ruling flag and the bounty as the board's storage held them at a node `F`
++of the frame's own run before the call, after the bond transfer returned (the history of those words
++is NOT claimed). -/
++def AppealOutcome (R N : Exec.Deriv) (base a : B256) : Prop :=
++  TransferAt N.devm tokenWord
++      (addrMask &&& N.devm.getStorVal R.sevm.currentTarget (a + Bytes.toB256 [1]))
++      (mask128 &&& N.devm.getStorVal R.sevm.currentTarget (a + Bytes.toB256 [2])) ∨
++    ∃ F : Exec.Deriv, RunNode R N F ∧
++      PayOutcome R.sevm N.devm base (ruledOf (F.devm.getStorVal R.sevm.currentTarget a))
++        (F.devm.getStorVal R.sevm.currentTarget (base + Bytes.toB256 [1]))
+ 
+ set_option maxRecDepth 100000 in
+ set_option maxHeartbeats 1500000 in
+@@ -25,17 +29,16 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
+     (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+-    x = .call → AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
++    x = .call → AppealOutcome R N (taskSlot (Sevm.argWord R.sevm 0))
+       (mapSlot (Sevm.argWord R.sevm 0) 11) := by
+   have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
+     unfold Sevm.argWord
+     congr 1
+   rw [arg] at apart hstatus ⊢
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -48,7 +51,7 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       finalizeSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -62,7 +65,7 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -134,7 +137,7 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
+     clear inner
+     replace hT := AtExec.below.mp hT
+     have revert' : ∀ {d : Devm} {f : SFunc}, f.execFreeIn [] = true →
+-        Reach (StepIn R) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
++        Reach (StepOn R N) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
+       Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [List.not_mem_nil,
+         IsEmpty.forall_iff, implies_true])
+     unfold t_0883_c96 at run
+@@ -363,17 +366,16 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
+       simp only [getStorVal_afterSload] at ge tr
+       have e11 : Bytes.toB256 [11] = 11 := by decide
+       rw [e11] at tr
+-      rw [← hd]
+-      show AppealOutcome _ T'.d _ _
+-      rw [hdd]
++      have hd' : T'.d = N.devm := hd
+       refine Or.inl ?_
+-      rw [ge, ge]
++      rw [← hd', hdd, ge, ge]
+       exact tr
+     · rw [show cert.prog[114]? = some t_2f85_c114 from rfl] at hk
+       cases hk
+       obtain ⟨-, e⟩ := St.of_pop1 pop
+       obtain ⟨d3, M', G', q', rfl, inv', lo', hi'⟩ := bond114_returned project fork
+-        (fun h => hrep (project h)) (ptrInv_scratch11 _) (by decide) (by decide) (e ▸ callee)
++        (fun h => CallReplies.call replies h) (ptrInv_scratch11 _) (by decide) (by decide) (e ▸ callee)
++      have seen3 : StateBefore (StepOn R N) cert.prog R.sevm T' d3 := ⟨_, run, St_state _ _ _ _⟩
+       unfold t_0ad2_c6 at run
+       obtain ⟨_, run⟩ := rr_dest run hT
+       rqb (ri_dup rfl)
+@@ -412,7 +414,8 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
+         have hq : q'.toNat < 2 ^ 250 := by
+           have : (2 : Nat) ^ 201 + 128 < 2 ^ 250 := by norm_num
+           omega
+-        have key := body112 project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++        have key := body112 project fork (fun h => CallReplies.call replies h)
++            (fun h => CallReplies.staticcall replies h)
+           inv' lo' hq r2 hT2'
+         intro hx
+         subst hx
+@@ -422,10 +425,12 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
+         simp only [getStorVal_afterSload] at fin
+         have e11 : Bytes.toB256 [11] = 11 := by decide
+         rw [e11] at fin
+-        rw [← hd]
+-        show AppealOutcome _ T'.d _ _
+-        rw [hdd]
+-        exact Or.inr ⟨d3, fin⟩
++        obtain ⟨F, nF, eF⟩ := seen3.node chain hd
++        have hd' : T'.d = N.devm := hd
++        refine Or.inr ⟨F, nF, ?_⟩
++        simp only [getStorVal_congr eF]
++        rw [← hd', hdd]
++        exact fin
+       · exact fun _ => (Reach.false_of_execFree payE_ok run hT (by decide +kernel)
+           (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
+ 
+diff --git a/Blanc/Lift/BrainChain/Board/FinalizePay.lean b/Blanc/Lift/BrainChain/Board/FinalizePay.lean
+index b24f0ad..423f7e1 100644
+--- a/Blanc/Lift/BrainChain/Board/FinalizePay.lean
++++ b/Blanc/Lift/BrainChain/Board/FinalizePay.lean
+@@ -1,9 +1,10 @@
+ import Blanc.Lift.BrainChain.Board.PaySettle
+ import Blanc.Lift.BrainChain.Board.Finalize
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- The entries a settlement of either kind can reach after it starts. -/
+ def payE : List Nat := [7, 135, 173, 158, 5, 29, 132, 133, 136, 50, 178, 169, 61, 179, 192]
+@@ -82,8 +83,7 @@ theorem finalize_pays_graded {R N : Exec.Deriv}
+     (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+     x = .call → PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+@@ -93,7 +93,7 @@ theorem finalize_pays_graded {R N : Exec.Deriv}
+     unfold Sevm.argWord
+     congr 1
+   rw [arg] at apart hstatus ⊢
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -106,7 +106,7 @@ theorem finalize_pays_graded {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       finalizeSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -120,7 +120,7 @@ theorem finalize_pays_graded {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -192,7 +192,7 @@ theorem finalize_pays_graded {R N : Exec.Deriv}
+     clear inner
+     replace hT := AtExec.below.mp hT
+     have revert' : ∀ {d : Devm} {f : SFunc}, f.execFreeIn [] = true →
+-        Reach (StepIn R) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
++        Reach (StepOn R N) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
+       Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [List.not_mem_nil,
+         IsEmpty.forall_iff, implies_true])
+     unfold t_0883_c96 at run
+@@ -323,7 +323,8 @@ theorem finalize_pays_graded {R N : Exec.Deriv}
+     rqb ri_push
+     intro hx
+     subst hx
+-    have fin := call107p project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++    have fin := call107p project fork (fun h => CallReplies.call replies h)
++        (fun h => CallReplies.staticcall replies h)
+       (f := t_0929_c96) (by decide +kernel) (ptrInv_scratch _ _) run hT ⟨g, hf⟩
+     simp only [getStorVal_afterSload] at fin
+     rw [(B256.add_comm : Bytes.toB256 [1] + taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) =
+@@ -341,8 +342,7 @@ theorem finalize_pays_disputed {R N : Exec.Deriv}
+     (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+     x = .call → PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+@@ -352,7 +352,7 @@ theorem finalize_pays_disputed {R N : Exec.Deriv}
+     unfold Sevm.argWord
+     congr 1
+   rw [arg] at apart hstatus ⊢
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -365,7 +365,7 @@ theorem finalize_pays_disputed {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       finalizeSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -379,7 +379,7 @@ theorem finalize_pays_disputed {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -451,7 +451,7 @@ theorem finalize_pays_disputed {R N : Exec.Deriv}
+     clear inner
+     replace hT := AtExec.below.mp hT
+     have revert' : ∀ {d : Devm} {f : SFunc}, f.execFreeIn [] = true →
+-        Reach (StepIn R) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
++        Reach (StepOn R N) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
+       Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [List.not_mem_nil,
+         IsEmpty.forall_iff, implies_true])
+     unfold t_0883_c96 at run
+@@ -636,7 +636,8 @@ theorem finalize_pays_disputed {R N : Exec.Deriv}
+     rqb ri_push
+     intro hx
+     subst hx
+-    have fin := call107p project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++    have fin := call107p project fork (fun h => CallReplies.call replies h)
++        (fun h => CallReplies.staticcall replies h)
+       (f := t_0929_c6) (by decide +kernel) (ptrInv_scratch _ _) run hT ⟨g, hf⟩
+     simp only [getStorVal_afterSload] at fin
+     rw [(B256.add_comm : Bytes.toB256 [1] + taskSlot (Sevm.dataWord R.sevm (Bytes.toB256 [4])) =
+diff --git a/Blanc/Lift/BrainChain/Board/FinalizeRuled.lean b/Blanc/Lift/BrainChain/Board/FinalizeRuled.lean
+index 985fc0f..238bc1d 100644
+--- a/Blanc/Lift/BrainChain/Board/FinalizeRuled.lean
++++ b/Blanc/Lift/BrainChain/Board/FinalizeRuled.lean
+@@ -1,8 +1,9 @@
+ import Blanc.Lift.BrainChain.Board.FinalizePay
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ theorem scratch_hashK {M : Mem} {I : Bytes} (r : Mem.Reads M I) (w : Mem.Wf M) (x k : B256) :
+     (((M.write (Bytes.toB256 []).toNat x.toBytes).write (Bytes.toB256 [0x20]).toNat k.toBytes).read
+@@ -333,8 +334,7 @@ theorem finalize_pays_ruled {R N : Exec.Deriv}
+     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8)
+     (apart11 : mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+     x = .call → PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+@@ -344,7 +344,7 @@ theorem finalize_pays_ruled {R N : Exec.Deriv}
+     unfold Sevm.argWord
+     congr 1
+   rw [arg] at apart apart11 hstatus ⊢
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -357,7 +357,7 @@ theorem finalize_pays_ruled {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       finalizeSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -371,7 +371,7 @@ theorem finalize_pays_ruled {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -443,7 +443,7 @@ theorem finalize_pays_ruled {R N : Exec.Deriv}
+     clear inner
+     replace hT := AtExec.below.mp hT
+     have revert' : ∀ {d : Devm} {f : SFunc}, f.execFreeIn [] = true →
+-        Reach (StepIn R) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
++        Reach (StepOn R N) cert.prog R.sevm ⟨d, f, []⟩ T' → False := fun hf r =>
+       Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [List.not_mem_nil,
+         IsEmpty.forall_iff, implies_true])
+     unfold t_0883_c96 at run
+@@ -658,7 +658,8 @@ theorem finalize_pays_ruled {R N : Exec.Deriv}
+       obtain ⟨T2, r2, hT2⟩ := inside
+       have hT2' : AtExec T2 := AtExec.below.mp (by rw [← hT2]; exact hT)
+       rw [e] at r2
+-      have key := body112 project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++      have key := body112 project fork (fun h => CallReplies.call replies h)
++          (fun h => CallReplies.staticcall replies h)
+         (ptrInv_scratch11 _) (by decide) (by decide) r2 hT2'
+       intro hx
+       subst hx
+diff --git a/Blanc/Lift/BrainChain/Board/Premises.lean b/Blanc/Lift/BrainChain/Board/Premises.lean
+new file mode 100644
+index 0000000..4706722
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Board/Premises.lean
+@@ -0,0 +1,88 @@
++import Blanc.Lift.BrainChain.Board.FinalizeAll
++import Blanc.Lift.BrainChain.Board.AppealLog
++import Blanc.Lift.BrainChain.Executor.Marks
++import Blanc.Lift.RunRepliesRefute
++import Blanc.SystemCallForward
++
++/-!
++# TaskBoard and DecisionExecutor: the premises are met
++
++Every premise the payment and execution theorems carry beyond the frame's shape is shown to hold:
++
++* `taskSlot_witness` and `Executor.changeSlot_witness`: the Keccak-256 slot premises (`apart`,
++  `apart11`) hold for task and change 1.
++* `replies_witness` and `replies_of_callFree`: the reply premise `CallReplies R N` bounds only the
++  replies of the `CALL` and `STATICCALL` nodes on the frame's own path to `N`, so it holds up to the
++  frame's first node and up to every node before which the frame has made no call.
++
++`runFree_replies_refuted` shows why the premise speaks of the run: the run-free form these theorems
++carried before, a bound on every reply `Ninst.Run R.sevm` allows from any machine state, is false of
++every frame below the call-depth limit.  `free_word` shows why their conclusions now name nodes: a
++world quantified with nothing tying it to the run fixes no stored word.
++-/
++
++namespace Blanc.Lift.BrainChain.Board
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
++
++/-- The slot premises of the `finalize` theorems hold for task 1. -/
++theorem taskSlot_witness : taskSlot 1 + 1 ≠ 0 ∧ mapSlot 1 11 ≠ 0 := by
++  decide +kernel
++
++/-- The reply premise holds of every frame up to its own first node. -/
++theorem replies_witness (R : Exec.Deriv) : CallReplies R R :=
++  CallReplies.refl R
++
++/-- The reply premise holds up to every node before which the frame executes no `CALL` or
++`STATICCALL`. -/
++theorem replies_of_callFree {R N : Exec.Deriv}
++    (free : ∀ M : Exec.Deriv, Exec.Deriv.ParentPrefix R M → (∃ M', Exec.Deriv.ParentStep M' M ∧
++      Exec.Deriv.ParentPrefix M' N) →
++      ¬ Ninst.At M.sevm.code M.pc (.exec .call) ∧ ¬ Ninst.At M.sevm.code M.pc (.exec .staticcall)) :
++    CallReplies R N :=
++  CallReplies.of_callFree free
++
++/-- **The run-free reply premises are false below the call-depth limit.**  On a covered fork, a
++frame that may still call (`depth ≠ 0`) has a `CALL` and a `STATICCALL` step, from some machine
++state, whose reply is `2 ^ 200` bytes long. -/
++theorem runFree_replies_refuted {R : Exec.Deriv} (fork : CoveredFork R.sevm.benvStat.fork)
++    (depth : R.sevm.depth ≠ 0) :
++    (¬ ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
++    (¬ ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200) :=
++  ⟨Refute.not_all_call_replies_short fork depth, Refute.not_all_staticcall_replies_short fork depth⟩
++
++/-- A world whose only stored word is `v`, at account `t` and slot `k`. -/
++def wordWorld (t : Adr) (k v : B256) : Devm :=
++  (default : Devm).withState ((default : Devm).state.setStorVal t k v)
++
++theorem wordWorld_get (t : Adr) (k v : B256) : (wordWorld t k v).getStorVal t k = v := by
++  show ((((default : Devm).state.setStorVal t k v).get t).stor.get k) = v
++  rw [State.get_setStorVal_self]
++  exact Stor.get_set_ite _ _ _ _ ▸ (if_pos rfl)
++
++/-- **A free world fixes no stored word.**  `∃ d : Devm, P (d.getStorVal t k)` holds as soon as some
++word satisfies `P`, at any account and slot: a conclusion that reads a word from a world it does not
++tie to the run says nothing about that word. -/
++theorem free_word {P : B256 → Prop} (t : Adr) (k : B256) (h : ∃ v, P v) :
++    ∃ d : Devm, P (d.getStorVal t k) :=
++  let ⟨v, hv⟩ := h
++  ⟨wordWorld t k v, (wordWorld_get t k v).symm ▸ hv⟩
++
++/-- A word read from a free world can be read from any other account and slot instead. -/
++theorem free_word_moves {P : B256 → Prop} {t t' : Adr} {k k' : B256}
++    (h : ∃ d : Devm, P (d.getStorVal t k)) : ∃ d : Devm, P (d.getStorVal t' k') :=
++  let ⟨_, hd⟩ := h
++  free_word t' k' ⟨_, hd⟩
++
++end Blanc.Lift.BrainChain.Board
++
++namespace Blanc.Lift.BrainChain.Executor
++
++open Jaune Blanc Blanc.Lift
++
++/-- The slot premise of the `execute` theorems holds for change 1. -/
++theorem changeSlot_witness : changeSlot 1 + 2 ≠ 0 := by
++  decide +kernel
++
++end Blanc.Lift.BrainChain.Executor
+diff --git a/Blanc/Lift/BrainChain/Board/RulePays.lean b/Blanc/Lift/BrainChain/Board/RulePays.lean
+index 3f43aca..f6f38d3 100644
+--- a/Blanc/Lift/BrainChain/Board/RulePays.lean
++++ b/Blanc/Lift/BrainChain/Board/RulePays.lean
+@@ -1,41 +1,45 @@
+ import Blanc.Lift.BrainChain.Board.RuleWalk
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- `rule(uint256,uint256)`. -/
+ def ruleSelector : B256 := 0x311a6c56
+ 
+ set_option maxRecDepth 100000 in
+ set_option maxHeartbeats 3000000 in
+-/-- **A ruling pays only as its flag allows.**  In a `rule(id, decisionId)` frame that starts at
+-`pc = 0` with the board's code, every `CALL` any run executes (prefix reach, no success premise) is
+-the staking release, the refund to the task's poster, or the fee and payee transfers of the task
++/-- **A ruling pays only as its flag allows.**  In a `rule(id, decisionId)` frame that starts at `pc
++= 0` with the board's code, every `CALL` any run executes (prefix reach, no success premise) is the
++staking release, the refund to the task's poster, or the fee and payee transfers of the task
+ (`PayOutcome`), for a flag `pay` that is the task's accepted flag as the board read it, or `0`, or
+-`1`, and the bounty as the board stored it when the settlement began. Premises: every reply to a
+-`CALL` or `STATICCALL` is shorter than `2 ^ 200` bytes. The ruling check's own reads (three
+-`STATICCALL`s to the DecisionLog) are not `CALL`s and are not counted here; what the DecisionLog
+-returned is not tracked, and neither is the history of the stored words. -/
++`1`, and the bounty as the board stored it when the settlement began. The accepted flag and the
++bounty are read from the world at nodes `F₃` and `F₄` of the frame's own run before the call.
++Premises: every reply to a `CALL` or `STATICCALL` the frame executes before the call is shorter than
++`2 ^ 200` bytes (`CallReplies`). The ruling check's own reads (three `STATICCALL`s to the
++DecisionLog) are not `CALL`s and are not counted here; what the DecisionLog returned is not tracked,
++and neither is the history of the stored words. -/
+ theorem rule_pays_on_ruling {R N : Exec.Deriv}
+     (pc : R.pc = 0) (onCode : R.sevm.code = code)
+     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+     (selector : Sevm.selector R.sevm = ruleSelector)
+     (fork : CoveredFork R.sevm.benvStat.fork)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+-    x = .call → ∃ (d3 d4 : Devm) (pay : B256),
+-      (pay = acceptedOf (d3.getStorVal R.sevm.currentTarget
++    x = .call → ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
++      RunNode R N F₃ ∧
++      (pay = acceptedOf (F₃.devm.getStorVal R.sevm.currentTarget
+           (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∨ pay = 0 ∨ pay = 1) ∧
++      RunNode R N F₄ ∧
+       PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+-        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := by
++        (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := by
+   have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
+     unfold Sevm.argWord
+     congr 1
+   rw [arg]
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -48,7 +52,7 @@ theorem rule_pays_on_ruling {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       ruleSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -62,7 +66,7 @@ theorem rule_pays_on_ruling {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -136,9 +140,16 @@ theorem rule_pays_on_ruling {R N : Exec.Deriv}
+   replace hT := AtExec.below.mp hT
+   intro hx
+   subst hx
+-  have key := rule85_calls project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++  have key := rule85_calls project fork (fun h => CallReplies.call replies h)
++      (fun h => CallReplies.staticcall replies h)
+     run hT ⟨g, hf⟩
+-  rw [← hd]
+-  exact key
++  obtain ⟨d3, d4, pay, s3, hp, s4, po⟩ := key
++  obtain ⟨F₃, n3, e3⟩ := s3.node chain hd
++  obtain ⟨F₄, n4, e4⟩ := s4.node chain hd
++  refine ⟨F₃, F₄, pay, n3, ?_, n4, ?_⟩
++  · simp only [getStorVal_congr e3]
++    exact hp
++  · rw [getStorVal_congr e4, ← hd]
++    exact po
+ 
+ end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/RulePaysLog.lean b/Blanc/Lift/BrainChain/Board/RulePaysLog.lean
+index 3b7f719..d4d8fc9 100644
+--- a/Blanc/Lift/BrainChain/Board/RulePaysLog.lean
++++ b/Blanc/Lift/BrainChain/Board/RulePaysLog.lean
+@@ -1,10 +1,11 @@
+ import Blanc.Lift.BrainChain.Board.RulingLog
+ import Blanc.Lift.BrainChain.Board.RulePays
+ import Blanc.Lift.BrainChain.Board.RuleWalk
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- The ruling's confidence, as the board reads it from the record's fifth word. -/
+ def confidenceOf (w : B256) : B256 := w &&& Bytes.toB256 [255, 255]
+@@ -38,13 +39,14 @@ theorem rule85F_calls (fork : CoveredFork sevm.benvStat.fork)
+     (run : Reach P cert.prog sevm ⟨St b (dd :: tid :: ρ :: S) freeMem G, t_11d7_c85, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) → ∃ (d3 d4 : Devm) (pay : B256) (out1 out2 : Bytes),
+-      RulingFlag sevm d3 tid out2 pay ∧
++      StateBefore P cert.prog sevm T d3 ∧ RulingFlag sevm d3 tid out2 pay ∧
++        StateBefore P cert.prog sevm T d4 ∧
+       PayOutcome sevm T.d (taskSlot tid) pay
+         (d4.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1])) ∧
+       0xc0 ≤ out2.length ∧ addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+-      (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+-      (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ dd.toBytes) out2) ∧
+-      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++      (StaticStep P sevm decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++      (StaticStep P sevm decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ dd.toBytes) out2) ∧
++      ∃ (out3 : Bytes) (s : B256), (StaticStep P sevm decisionLogAdr
+         ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
+         logWordAt out3 0 = dd := by
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+@@ -199,6 +201,7 @@ theorem rule85F_calls (fork : CoveredFork sevm.benvStat.fork)
+   obtain ⟨-, e⟩ := St.of_pop1 pop
+   obtain ⟨d2, M', G', r, q, out1, out2, rfl, inv', lo', hi', hlen, hr250, hcl, ans1, ans2, out3, s3, ans3, hv3⟩ := req148F_returned project fork hrepS
+     (ptrInv_scratch _ _) (by decide) (by decide) (e ▸ callee)
++  have seen2 : StateBefore P cert.prog sevm T d2 := ⟨_, run, St_state _ _ _ _⟩
+   unfold t_12c8_c85 at run
+   obtain ⟨_, run⟩ := rr_dest run hT
+   rqb ri_push
+@@ -254,9 +257,10 @@ theorem rule85F_calls (fork : CoveredFork sevm.benvStat.fork)
+     rw [show cert.prog[15]? = some t_1309_c15 from rfl] at entry
+     cases entry
+     intro hc
+-    obtain ⟨d4, h4⟩ := ent15_calls project fork hrep hrepS inv'.toPtrInv lo' hq3 run hT hc
++    obtain ⟨d4, s4, h4⟩ := ent15_calls project fork hrep hrepS inv'.toPtrInv lo' hq3 run hT hc
+     refine ⟨afterSload sevm d2 (taskSlot tid + Bytes.toB256 [7]), d4, _, out1, out2,
+-      Or.inl ⟨?_, accepted_shift _⟩, h4, hlen, hcl, ans1, ans2, out3, s3, ans3, hv3⟩
++      StateBefore.congr (state_afterSload _ _ _).symm seen2, Or.inl ⟨?_, accepted_shift _⟩, s4, h4,
++        hlen, hcl, ans1, ans2, out3, s3, ans3, hv3⟩
+     have hl := B256.lt_of_ltCheck_ne_zero (B256.eqCheck_eq_zero_iff.mp hc0)
+     simpa only [confidenceOf, thresholdOf, getStorVal_afterSload] using hl
+   · unfold t_1300_c85 at run
+@@ -273,9 +277,10 @@ theorem rule85F_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb ri_push
+     rqb ri_eq
+     intro hc
+-    obtain ⟨d4, h4⟩ := ent15_calls project fork hrep hrepS inv''.toPtrInv lo' hq3 run hT hc
++    obtain ⟨d4, s4, h4⟩ := ent15_calls project fork hrep hrepS inv''.toPtrInv lo' hq3 run hT hc
+     refine ⟨afterSload sevm d2 (taskSlot tid + Bytes.toB256 [7]), d4, _, out1, out2,
+-      Or.inr ⟨?_, rfl⟩, h4, hlen, hcl, ans1, ans2, out3, s3, ans3, hv3⟩
++      StateBefore.congr (state_afterSload _ _ _).symm seen2, Or.inr ⟨?_, rfl⟩, s4, h4, hlen, hcl,
++        ans1, ans2, out3, s3, ans3, hv3⟩
+     have h0 := B256.eqCheck_ne_zero_iff.mp hc1
+     have hn := B256.not_lt_of_ltCheck_eq_zero h0
+     simpa only [confidenceOf, thresholdOf, getStorVal_afterSload] using hn
+@@ -287,39 +292,43 @@ set_option maxRecDepth 100000 in
+ set_option maxHeartbeats 3000000 in
+ /-- **A ruling pays only as the DecisionLog's record says.**  In a `rule(id, decisionId)` frame that
+ starts at `pc = 0` with the board's code, every `CALL` any run executes (prefix reach, no success
+-premise) is the staking release, the refund to the task's poster, or the fee and payee transfers of the
+-task (`PayOutcome`), for a flag `pay` that is a function of the DecisionLog's record: below the task's
+-confidence threshold the task's accepted flag stands, and at or above it the flag is `1` exactly when the
+-record's answer word is `1` (`RulingFlag`). The run made two successful `STATICCALL`s to the DecisionLog
+-at `decisionLogAdr`: `brain()` and `get(decisionId)`, and the record words are the second reply's. The
+-bounty is the one the board stored when the settlement began, and neither the history of the stored
+-words nor the third `STATICCALL` (the confirmation read) is claimed. Premises: every reply to a `CALL`
+-or `STATICCALL` is shorter than `2 ^ 200` bytes. -/
++premise) is the staking release, the refund to the task's poster, or the fee and payee transfers of
++the task (`PayOutcome`), for a flag `pay` that is a function of the DecisionLog's record: below the
++task's confidence threshold the task's accepted flag stands, and at or above it the flag is `1`
++exactly when the record's answer word is `1` (`RulingFlag`). The run made two successful
++`STATICCALL`s to the DecisionLog at `decisionLogAdr`: `brain()` and `get(decisionId)`, and the
++record words are the second reply's. Each is a `STATICCALL` node of the frame's own run before the
++call, whose reply the DecisionLog, called from that node's world, gives (`StaticReply`); the third
++`STATICCALL` (the confirmation read) is one too. The threshold, the accepted flag and the bounty are
++read from the world at nodes `F₃` and `F₄` of the same run, the bounty as the board stored it when
++the settlement began; the history of the stored words is not claimed. Premises: every reply to a
++`CALL` or `STATICCALL` the frame executes before the call is shorter than `2 ^ 200` bytes
++(`CallReplies`). -/
+ theorem rule_pays_on_ruling_by_log {R N : Exec.Deriv}
+     (pc : R.pc = 0) (onCode : R.sevm.code = code)
+     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+     (selector : Sevm.selector R.sevm = ruleSelector)
+     (fork : CoveredFork R.sevm.benvStat.fork)
+-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
+-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
++    (replies : CallReplies R N)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+-    x = .call → ∃ (d3 d4 : Devm) (pay : B256) (out1 out2 : Bytes),
+-      RulingFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
++    x = .call → ∃ (F₃ F₄ : Exec.Deriv) (pay : B256) (out1 out2 : Bytes),
++      RunNode R N F₃ ∧ RulingFlag R.sevm F₃.devm (Sevm.argWord R.sevm 0) out2 pay ∧
++      RunNode R N F₄ ∧
+       PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
+-        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
++        (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+       0xc0 ≤ out2.length ∧ addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+-      (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+-      (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
+-        ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
+-      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
+-        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
++      StaticReply R N decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1 ∧
++      StaticReply R N decisionLogAdr
++        ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2 ∧
++      ∃ (out3 : Bytes) (s : B256), StaticReply R N decisionLogAdr
++        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3 ∧
+         logWordAt out3 0 = Sevm.argWord R.sevm 1 := by
+   have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
+     unfold Sevm.argWord
+     congr 1
+   rw [arg]
+-  obtain ⟨κ, reach, ok⟩ := reach_of_parentPrefix cert_check pc onCode fork chain
++  obtain ⟨κ, reach, ok⟩ := reach_on cert_check pc onCode fork chain
+   obtain ⟨g, tree, -⟩ := ok.tree_of_exec external
+   have hT : AtExec (κ.conf N.devm) := ⟨x, g, tree⟩
+   have hd : (κ.conf N.devm).d = N.devm := rfl
+@@ -332,7 +341,7 @@ theorem rule_pays_on_ruling_by_log {R N : Exec.Deriv}
+   rw [start] at reach
+   have run := reach
+   clear reach
+-  have project : ∀ {s d i d'}, StepIn R s d i d' → Ninst.Run s d i d' := fun h => StepIn.toRun h
++  have project : ∀ {s d i d'}, StepOn R N s d i d' → Ninst.Run s d i d' := fun h => StepOn.toRun h
+   have hsel : Sevm.dataWord R.sevm (Bytes.toB256 []) >>> (Bytes.toB256 [0xe0]).toNat =
+       ruleSelector := by
+     rw [← selector, show Bytes.toB256 [] = 0 by decide,
+@@ -346,7 +355,7 @@ theorem rule_pays_on_ruling_by_log {R N : Exec.Deriv}
+     rw [show (Bytes.toB256 [0x40]).toNat = 64 by decide, show Bytes.toB256 [0x80] = 128 by decide]]
+     at run
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+-      K = [] → Reach (StepIn R) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
++      K = [] → Reach (StepOn R N) cert.prog R.sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
+   obtain ⟨_, step, run⟩ := rr_next run hT
+@@ -420,10 +429,19 @@ theorem rule_pays_on_ruling_by_log {R N : Exec.Deriv}
+   replace hT := AtExec.below.mp hT
+   intro hx
+   subst hx
+-  have key := rule85F_calls project fork (fun h => hrep (project h)) (fun h => hrepS (project h))
++  have key := rule85F_calls project fork (fun h => CallReplies.call replies h)
++      (fun h => CallReplies.staticcall replies h)
+     run hT ⟨g, hf⟩
+-  rw [← hd]
+-  exact key
++  obtain ⟨d3, d4, pay, out1, out2, s3, flag, s4, po, hlen, hcl, a1, a2, out3, s, a3, hv⟩ := key
++  obtain ⟨F₃, n3, e3⟩ := s3.node chain hd
++  obtain ⟨F₄, n4, e4⟩ := s4.node chain hd
++  refine ⟨F₃, F₄, pay, out1, out2, n3, ?_, n4, ?_, hlen, hcl, a1.reply, a2.reply, out3, s, a3.reply,
++    hv⟩
++  · unfold RulingFlag at flag ⊢
++    simp only [getStorVal_congr e3]
++    exact flag
++  · rw [getStorVal_congr e4, ← hd]
++    exact po
+ 
+ 
+ end Blanc.Lift.BrainChain.Board
+diff --git a/Blanc/Lift/BrainChain/Board/RuleWalk.lean b/Blanc/Lift/BrainChain/Board/RuleWalk.lean
+index ff25c4c..8be154e 100644
+--- a/Blanc/Lift/BrainChain/Board/RuleWalk.lean
++++ b/Blanc/Lift/BrainChain/Board/RuleWalk.lean
+@@ -1,8 +1,9 @@
+ import Blanc.Lift.BrainChain.Board.Ruling
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ /-- Where an appeal bond can go, for any first argument of its payout (entry 114): the appellant
+ (the address in the appeal record's second word), the task's slot 7 address, the task's first word (its
+@@ -295,7 +296,7 @@ theorem ent15_calls (fork : CoveredFork sevm.benvStat.fork)
+     (run : Reach P cert.prog sevm
+       ⟨St b (c0 :: c1 :: c2 :: c3 :: c4 :: c5 :: c6 :: ρ :: S) M G, t_1309_c15, []⟩ T)
+     (hT : AtExec T) :
+-    (∃ f, T.f = .next (.exec .call) f) → ∃ d3 : Devm,
++    (∃ f, T.f = .next (.exec .call) f) → ∃ d3 : Devm, StateBefore P cert.prog sevm T d3 ∧
+       PayOutcome sevm T.d c4 c0 (d3.getStorVal sevm.currentTarget (c4 + Bytes.toB256 [1])) := by
+   have n0 : (Bytes.toB256 []).toNat = 0 := by decide
+   have n4 := n4'
+@@ -383,11 +384,13 @@ theorem ent15_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb ri_and
+     rqb ri_iszero
+     sm
+-    exact fun hc => ⟨_, ent16_calls project fork hrep hrepS inv lo hq run hT hc⟩
++    exact fun hc => ⟨_, ⟨_, run, St_state _ _ _ _⟩,
++        ent16_calls project fork hrep hrepS inv lo hq run hT hc⟩
+   · rw [show cert.prog[16]? = some t_1380_c16 from rfl] at hk
+     cases hk
+     sm
+-    exact fun hc => ⟨_, ent16_calls project fork hrep hrepS inv lo hq run hT hc⟩
++    exact fun hc => ⟨_, ⟨_, run, St_state _ _ _ _⟩,
++        ent16_calls project fork hrep hrepS inv lo hq run hT hc⟩
+ 
+ include project in
+ /-- The body of `rule` (entry 85): every `CALL` it reaches is the settlement of the task for a flag that
+@@ -400,14 +403,16 @@ theorem rule85_calls (fork : CoveredFork sevm.benvStat.fork)
+     (run : Reach P cert.prog sevm ⟨St b (dd :: tid :: ρ :: S) freeMem G, t_11d7_c85, []⟩ T)
+     (hT : AtExec T) :
+     (∃ f, T.f = .next (.exec .call) f) → ∃ (d3 d4 : Devm) (pay : B256),
++      StateBefore P cert.prog sevm T d3 ∧
+       (pay = acceptedOf (d3.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1])) ∨
+-        pay = 0 ∨ pay = 1) ∧
++        pay = 0 ∨ pay = 1) ∧ StateBefore P cert.prog sevm T d4 ∧
+       PayOutcome sevm T.d (taskSlot tid) pay
+         (d4.getStorVal sevm.currentTarget (taskSlot tid + Bytes.toB256 [1])) := by
+   have revert : ∀ {d : Devm} {f : SFunc} {K : List SFunc}, f.execFreeIn [] = true →
+       K = [] → Reach P cert.prog sevm ⟨d, f, K⟩ T → False := fun hf hK r =>
+     Reach.false_of_execFree (E := []) (by decide) r hT hf (by simp only [hK, List.not_mem_nil,
+       IsEmpty.forall_iff, implies_true])
++  have seen0 : StateBefore P cert.prog sevm T b := ⟨_, run, St_state _ _ _ _⟩
+   unfold t_11d7_c85 at run
+   obtain ⟨_, run⟩ := rr_dest run hT
+   rqb ri_push
+@@ -556,6 +561,7 @@ theorem rule85_calls (fork : CoveredFork sevm.benvStat.fork)
+   obtain ⟨-, e⟩ := St.of_pop1 pop
+   obtain ⟨d2, M', G', r, q, rfl, inv', lo', hi'⟩ := req148_returned project fork hrepS
+     (ptrInv_scratch _ _) (by decide) (by decide) (e ▸ callee)
++  have seen2 : StateBefore P cert.prog sevm T d2 := ⟨_, run, St_state _ _ _ _⟩
+   unfold t_12c8_c85 at run
+   obtain ⟨_, run⟩ := rr_dest run hT
+   rqb ri_push
+@@ -606,8 +612,9 @@ theorem rule85_calls (fork : CoveredFork sevm.benvStat.fork)
+     rw [show cert.prog[15]? = some t_1309_c15 from rfl] at entry
+     cases entry
+     intro hc
+-    obtain ⟨d4, h4⟩ := ent15_calls project fork hrep hrepS inv' lo' hq3 run hT hc
+-    refine ⟨afterSload sevm d2 (taskSlot tid + Bytes.toB256 [7]), d4, _, Or.inl ?_, h4⟩
++    obtain ⟨d4, s4, h4⟩ := ent15_calls project fork hrep hrepS inv' lo' hq3 run hT hc
++    refine ⟨afterSload sevm d2 (taskSlot tid + Bytes.toB256 [7]), d4, _,
++      StateBefore.congr (state_afterSload _ _ _).symm seen2, Or.inl ?_, s4, h4⟩
+     exact accepted_shift _
+   · unfold t_1300_c85 at run
+     obtain ⟨_, run⟩ := rr_dest run hT
+@@ -618,8 +625,8 @@ theorem rule85_calls (fork : CoveredFork sevm.benvStat.fork)
+     rqb ri_push
+     rqb ri_eq
+     intro hc
+-    obtain ⟨d4, h4⟩ := ent15_calls project fork hrep hrepS inv'' lo' hq3 run hT hc
+-    refine ⟨b, d4, _, Or.inr ?_, h4⟩
++    obtain ⟨d4, s4, h4⟩ := ent15_calls project fork hrep hrepS inv'' lo' hq3 run hT hc
++    refine ⟨b, d4, _, seen0, Or.inr ?_, s4, h4⟩
+     exact eqCheck_cases _ _
+ 
+ include project in
+diff --git a/Blanc/Lift/BrainChain/Board/RulingLog.lean b/Blanc/Lift/BrainChain/Board/RulingLog.lean
+index 41767a7..29cea26 100644
+--- a/Blanc/Lift/BrainChain/Board/RulingLog.lean
++++ b/Blanc/Lift/BrainChain/Board/RulingLog.lean
+@@ -1,8 +1,9 @@
+ import Blanc.Lift.BrainChain.Board.TailLog
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ section Walk
+ 
+@@ -24,9 +25,9 @@ theorem req148F_returned (fork : CoveredFork sevm.benvStat.fork)
+         ⟨r.toNat + 0x80, (logWordAt out2 4).toBytes, True⟩] ∧
+       96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 203 ∧ 0xc0 ≤ out2.length ∧ r.toNat < 2 ^ 250 ∧
+       addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
+-      (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
+-      (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ x3.toBytes) out2) ∧
+-      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++      (StaticStep P sevm decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
++      (StaticStep P sevm decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ x3.toBytes) out2) ∧
++      ∃ (out3 : Bytes) (s : B256), (StaticStep P sevm decisionLogAdr
+         ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ x2.toBytes) out3) ∧ logWordAt out3 0 = x3 := by
+   nums
+   have inv := inv.toF
+@@ -43,9 +44,9 @@ theorem req148F_returned (fork : CoveredFork sevm.benvStat.fork)
+   repeat fmm
+   obtain ⟨_, step, run⟩ := rpw_next run
+   obtain ⟨_, _, rfl⟩ := ri_gas (project step)
+-  obtain ⟨d2, call, run⟩ := rpw_next run
+-  obtain ⟨flag, out, post, bound, answered⟩ := ri_staticcall_bounded fork (project call)
+-  have hout := hrepS call
++  obtain ⟨d2, call1, run⟩ := rpw_next run
++  obtain ⟨flag, out, post, bound, answered⟩ := ri_staticcall_bounded fork (project call1)
++  have hout := hrepS call1
+   rw [post.returnData] at hout
+   rw [post.eq_St] at run
+   repeat inv_y
+@@ -142,9 +143,9 @@ theorem req148F_returned (fork : CoveredFork sevm.benvStat.fork)
+   repeat fmm
+   obtain ⟨_, step, run⟩ := rpw_next run
+   obtain ⟨_, _, rfl⟩ := ri_gas (project step)
+-  obtain ⟨d3, call, run⟩ := rpw_next run
+-  obtain ⟨flag2, out2, post2, bound2, answered2⟩ := ri_staticcall_bounded fork (project call)
+-  have hout2 := hrepS call
++  obtain ⟨d3, call2, run⟩ := rpw_next run
++  obtain ⟨flag2, out2, post2, bound2, answered2⟩ := ri_staticcall_bounded fork (project call2)
++  have hout2 := hrepS call2
+   rw [post2.returnData] at hout2
+   rw [post2.eq_St] at run
+   repeat inv_y
+@@ -269,7 +270,9 @@ theorem req148F_returned (fork : CoveredFork sevm.benvStat.fork)
+       simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf ⊢
+       rw [logWord3, logWord4] at hf
+       exact hf)
+-    exact ⟨_, M', G', q2, q', out, out2, rfl, inv', lo', by omega, hfin, hp2, hcaller', ⟨_, ans1⟩, ⟨_, ans2⟩, out3, _, ans3, hv3⟩
++    exact ⟨_, M', G', q2, q', out, out2, rfl, inv', lo', by omega, hfin, hp2, hcaller',
++      ⟨_, _, call1, post.returnData, StaticAnswered.of_state rfl ans1⟩,
++      ⟨_, _, call2, post2.returnData, StaticAnswered.of_state rfl ans2⟩, out3, _, ans3, hv3⟩
+   · rw [show cert.prog[54]? = some t_327f_c54 from rfl] at hk
+     cases hk
+     obtain ⟨_, M', G', q', out3, rfl, inv', lo', hi', ans3, hv3⟩ :=
+@@ -285,7 +288,9 @@ theorem req148F_returned (fork : CoveredFork sevm.benvStat.fork)
+       simp only [List.mem_cons, List.mem_nil_iff, or_false] at hf ⊢
+       rw [logWord3, logWord4] at hf
+       exact hf)
+-    exact ⟨_, M', G', q2, q', out, out2, rfl, inv', lo', by omega, hfin, hp2, hcaller', ⟨_, ans1⟩, ⟨_, ans2⟩, out3, _, ans3, hv3⟩
++    exact ⟨_, M', G', q2, q', out, out2, rfl, inv', lo', by omega, hfin, hp2, hcaller',
++      ⟨_, _, call1, post.returnData, StaticAnswered.of_state rfl ans1⟩,
++      ⟨_, _, call2, post2.returnData, StaticAnswered.of_state rfl ans2⟩, out3, _, ans3, hv3⟩
+ 
+ end Walk
+ 
+diff --git a/Blanc/Lift/BrainChain/Board/TailLog.lean b/Blanc/Lift/BrainChain/Board/TailLog.lean
+index bb706ad..6e75f80 100644
+--- a/Blanc/Lift/BrainChain/Board/TailLog.lean
++++ b/Blanc/Lift/BrainChain/Board/TailLog.lean
+@@ -1,8 +1,9 @@
+ import Blanc.Lift.BrainChain.Board.MemLemmas
++import Blanc.Lift.RunReplies
+ 
+ namespace Blanc.Lift.BrainChain.Board
+ 
+-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
++open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
+ 
+ theorem PtrInvF.append_write {M : Mem} {p : B256} {L : List MFact} {a : Nat} {Y : Bytes}
+     (h : PtrInvF M p (⟨a, Y, True⟩ :: L)) (v : B256) {a' : Nat} (ha' : a' = a + Y.length)
+@@ -141,7 +142,7 @@ theorem tail55G_returned (fork : CoveredFork sevm.benvStat.fork)
+     ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (q' : B256) (out3 : Bytes),
+       D = St d2 (a2 :: S) M' G' ∧
+       PtrInvF M' q' L ∧ 96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 ∧
+-      (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++      (StaticStep P sevm decisionLogAdr
+         ([0x53, 0x96, 0xf4, 0xe8] ++ a1.toBytes ++ a5.toBytes) out3) ∧
+       logWordAt out3 0 = a6 := by
+   nums
+@@ -249,7 +250,8 @@ theorem tail55G_returned (fork : CoveredFork sevm.benvStat.fork)
+   repeat fmc
+   obtain ⟨_, rfl⟩ := rpw_ret run
+   exact ⟨_, _, _, _, out3, rfl, inv.mono (L' := L) (fun f hf => List.mem_cons_of_mem _ hf),
+-    by omega, by omega, ⟨_, ans3⟩, by unfold logWordAt; rw [Nat.mul_zero]; exact hv⟩
++    by omega, by omega, ⟨_, _, call, post3.returnData, StaticAnswered.of_state rfl ans3⟩,
++    by unfold logWordAt; rw [Nat.mul_zero]; exact hv⟩
+ 
+ set_option maxHeartbeats 4000000 in
+ include project in
+@@ -263,7 +265,7 @@ theorem tail54G_returned (fork : CoveredFork sevm.benvStat.fork)
+     ∃ (d2 : Devm) (M' : Mem) (G' : Nat) (q' : B256) (out3 : Bytes),
+       D = St d2 (a2 :: S) M' G' ∧
+       PtrInvF M' q' L ∧ 96 ≤ q'.toNat ∧ q'.toNat ≤ q.toNat + 2 ^ 201 ∧
+-      (∃ b3, StaticAnswered sevm b3 decisionLogAdr
++      (StaticStep P sevm decisionLogAdr
+         ([0x53, 0x96, 0xf4, 0xe8] ++ a1.toBytes ++ a5.toBytes) out3) ∧
+       logWordAt out3 0 = a6 := by
+   nums
+diff --git a/Blanc/Lift/RunReplies.lean b/Blanc/Lift/RunReplies.lean
+new file mode 100644
+index 0000000..0f66bda
+--- /dev/null
++++ b/Blanc/Lift/RunReplies.lean
+@@ -0,0 +1,381 @@
++import Blanc.Lift.CursorObservedCut
++import Blanc.Lift.CursorCuts
++import Blanc.Lift.FrameWalkNode
++import Blanc.Lift.ReachChain
++import Blanc.Lift.StaticCall
++import Blanc.ForwardCall
++
++/-!
++# Replies along a frame's own run
++
++The EVM bounds the length of a call's reply by the gas its callee had; Blanc's model does not, so a
++reply may be any length.  Walks that move the free memory pointer by a reply's length are proved for
++runs whose replies are shorter than `2 ^ 200` bytes.  That condition belongs to the run, not to the
++instruction: a premise that bounds every `Ninst.Run` of a `CALL` from any machine state fails for
++every frame below the call-depth limit, since such a step may call the identity precompile with a
++long input (`Blanc.Lift.RunReplies.Refute`).
++
++`CallReplies R N`: every `CALL` and `STATICCALL` the frame `R` executes on its way to `N` leaves
++return data shorter than `2 ^ 200` bytes.  `StaticReplies` and `FrameStaticReplies` say the same of
++the `STATICCALL`s, up to `N` and along the whole frame.
++
++`StepOn R N`: a lifted step that names its actual node on `R`'s chain, the node's successor, and
++that the successor lies at or before `N`.  The cursor induction produces such steps (`reach_on`,
++`CursorOK.sourceRunOn`), so a bound on the frame's actual replies bounds every lifted call step.
++Contract-neutral.
++-/
++
++namespace Blanc.Lift.RunReplies
++
++open Jaune Blanc Blanc.Lift
++
++/-! ## The premises -/
++
++/-- Every `CALL` and `STATICCALL` the frame `R` executes on its way to `N` leaves return data
++shorter than `2 ^ 200` bytes. -/
++def CallReplies (R N : Exec.Deriv) : Prop :=
++  ∀ {M M' : Exec.Deriv} {x : Xinst}, Exec.Deriv.ParentPrefix R M → Exec.Deriv.ParentStep M' M →
++    Exec.Deriv.ParentPrefix M' N → (x = .call ∨ x = .staticcall) →
++    Ninst.At M.sevm.code M.pc (.exec x) → M'.devm.returnData.length < 2 ^ 200
++
++/-- Every `STATICCALL` the frame `R` executes on its way to `N` leaves return data shorter than
++`2 ^ 200` bytes. -/
++def StaticReplies (R N : Exec.Deriv) : Prop :=
++  ∀ {M M' : Exec.Deriv}, Exec.Deriv.ParentPrefix R M → Exec.Deriv.ParentStep M' M →
++    Exec.Deriv.ParentPrefix M' N → Ninst.At M.sevm.code M.pc (.exec .staticcall) →
++    M'.devm.returnData.length < 2 ^ 200
++
++/-- Every `STATICCALL` the frame `R` executes leaves return data shorter than `2 ^ 200` bytes. -/
++def FrameStaticReplies (R : Exec.Deriv) : Prop :=
++  ∀ {M M' : Exec.Deriv}, Exec.Deriv.ParentPrefix R M → Exec.Deriv.ParentStep M' M →
++    Ninst.At M.sevm.code M.pc (.exec .staticcall) → M'.devm.returnData.length < 2 ^ 200
++
++theorem FrameStaticReplies.upTo {R : Exec.Deriv} (h : FrameStaticReplies R) (N : Exec.Deriv) :
++    StaticReplies R N :=
++  fun hp edge _ at' => h hp edge at'
++
++theorem CallReplies.static {R N : Exec.Deriv} (h : CallReplies R N) : StaticReplies R N :=
++  fun hp edge hN at' => h hp edge hN (.inr rfl) at'
++
++/-- No node lies strictly before a frame's own first node, so the premises hold of `R` up to `R`. -/
++theorem CallReplies.refl (R : Exec.Deriv) : CallReplies R R := by
++  intro M M' x hp edge hN _ _
++  have h1 := Exec.Deriv.ParentPrefix.gasMeasure_le hp
++  have h2 := Exec.Deriv.ParentPrefix.gasMeasure_le hN
++  have h3 := Exec.Deriv.Prec.gasMeasure_lt edge.prec
++  omega
++
++/-- The premise holds up to any node before which the frame executes no `CALL` or `STATICCALL`. -/
++theorem CallReplies.of_callFree {R N : Exec.Deriv}
++    (free : ∀ M : Exec.Deriv, Exec.Deriv.ParentPrefix R M → (∃ M', Exec.Deriv.ParentStep M' M ∧
++      Exec.Deriv.ParentPrefix M' N) →
++      ¬ Ninst.At M.sevm.code M.pc (.exec .call) ∧ ¬ Ninst.At M.sevm.code M.pc (.exec .staticcall)) :
++    CallReplies R N := by
++  intro M M' x hp edge hN hx at'
++  have h := free M hp ⟨M', edge, hN⟩
++  rcases hx with rfl | rfl
++  · exact (h.1 at').elim
++  · exact (h.2 at').elim
++
++/-! ## Steps that name their nodes -/
++
++/-- A lifted step of `R` that names its actual node `F` (at the step's machine), the node's
++successor `F'` (at the step's result) and that the successor lies at or before `N`. -/
++def StepOn (R N : Exec.Deriv) (sevm : Sevm) (d : Devm) (n : Ninst) (d' : Devm) : Prop :=
++  StepIn R sevm d n d' ∧ ∃ F F' : Exec.Deriv, Exec.Deriv.ParentPrefix R F ∧
++    Exec.Deriv.ParentStep F' F ∧ Exec.Deriv.ParentPrefix F' N ∧ F.devm = d ∧ F'.devm = d' ∧
++    (n ≠ .reg .pc → Ninst.At F.sevm.code F.pc n)
++
++theorem StepOn.toRun {R N : Exec.Deriv} {s : Sevm} {d d' : Devm} {n : Ninst}
++    (h : StepOn R N s d n d') : Ninst.Run s d n d' :=
++  StepIn.toRun h.1
++
++theorem StepOn.mono {R N N' : Exec.Deriv} (later : Exec.Deriv.ParentPrefix N N') {s : Sevm}
++    {d d' : Devm} {n : Ninst} (h : StepOn R N s d n d') : StepOn R N' s d n d' := by
++  obtain ⟨hp, F, F', hR, edge, hN, hd, hd', at'⟩ := h
++  exact ⟨hp, F, F', hR, edge, hN.trans later, hd, hd', at'⟩
++
++/-- A lifted `CALL` step of a frame whose replies are short leaves short return data. -/
++theorem CallReplies.call {R N : Exec.Deriv} (h : CallReplies R N) {s : Sevm} {d d' : Devm}
++    (step : StepOn R N s d (.exec .call) d') : d'.returnData.length < 2 ^ 200 := by
++  obtain ⟨-, F, F', hR, edge, hN, -, hd', at'⟩ := step
++  rw [← hd']
++  exact h hR edge hN (.inl rfl) (at' (by intro e; cases e))
++
++/-- A lifted `STATICCALL` step of a frame whose replies are short leaves short return data. -/
++theorem StaticReplies.staticcall {R N : Exec.Deriv} (h : StaticReplies R N) {s : Sevm}
++    {d d' : Devm} (step : StepOn R N s d (.exec .staticcall) d') :
++    d'.returnData.length < 2 ^ 200 := by
++  obtain ⟨-, F, F', hR, edge, hN, -, hd', at'⟩ := step
++  rw [← hd']
++  exact h hR edge hN (at' (by intro e; cases e))
++
++theorem CallReplies.staticcall {R N : Exec.Deriv} (h : CallReplies R N) {s : Sevm} {d d' : Devm}
++    (step : StepOn R N s d (.exec .staticcall) d') : d'.returnData.length < 2 ^ 200 :=
++  StaticReplies.staticcall h.static step
++
++theorem FrameStaticReplies.staticcall {R N : Exec.Deriv} (h : FrameStaticReplies R) {s : Sevm}
++    {d d' : Devm} (step : StepOn R N s d (.exec .staticcall) d') :
++    d'.returnData.length < 2 ^ 200 :=
++  StaticReplies.staticcall (h.upTo N) step
++
++/-- The raw edges of an observed reach name the node of each lifted step. -/
++theorem ObservedReach.toStepOn {code : ByteArray} {c : Cert} {R N : Exec.Deriv} {a b : Conf}
++    (run : ObservedReach (StepIn R) (Cursor.RawEdgeAt code c R N) c.prog R.sevm a b) :
++    Reach (StepOn R N) c.prog R.sevm a b := by
++  induction run using Relation.ReflTransGen.head_induction_on with
++  | refl => exact .refl
++  | @head x y edge _ ih =>
++      obtain ⟨step, observed⟩ := edge
++      refine .head ?_ ih
++      cases step with
++      | @next d d' n f K hp =>
++          obtain ⟨node, next, here, there, pre, succ, post, -, before, after, -, placed, -⟩ :=
++            observed
++          simp only [Cursor.conf, Conf.mk.injEq] at before after
++          obtain ⟨hd, hf, -⟩ := before
++          exact .next ⟨hp, node, next, pre, succ, post, hd.symm, after.1.symm,
++            fun _ => placed.ninstAt_of_next hf.symm⟩
++      | dest h => exact .dest h
++      | zero t h => exact .zero t h
++      | succ t w hw h => exact .succ t w hw h
++      | toZero t h => exact .toZero t h
++      | toSucc t w hw hk h => exact .toSucc t w hw hk h
++      | jump t hk h => exact .jump t hk h
++      | call t hk h => exact .call t hk h
++      | ret t h => exact .ret t h
++      | @pcAt d d' p f K h hr =>
++          obtain ⟨node, next, here, there, pre, succ, post, -, before, after, -, -, -⟩ := observed
++          simp only [Cursor.conf, Conf.mk.injEq] at before after
++          exact .pcAt ⟨h, node, next, pre, succ, post, before.1.symm, after.1.symm,
++            fun hn => (hn rfl).elim⟩ hr
++
++/-- **The prefix form of the lift, with named nodes.**  `reach_of_parentPrefix`, whose steps also
++name the node they run at on `R`'s chain and that its successor lies at or before `N`. -/
++theorem reach_on {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
++    {R N : Exec.Deriv} (hpc : R.pc = 0) (hcode : R.sevm.code = code)
++    (hfork : CoveredFork R.sevm.benvStat.fork) (hp : Exec.Deriv.ParentPrefix R N) :
++    ∃ κ, Reach (StepOn R N) c.prog R.sevm ((Cursor.start c).conf R.devm) (κ.conf N.devm) ∧
++      CursorOK code c N κ := by
++  obtain ⟨κ, observed, ok⟩ :=
++    observed_reach_of_parentPrefix_noStateGas hc hpc hcode hfork.rules_stateGas_none hp
++  exact ⟨κ, ObservedReach.toStepOn observed, ok⟩
++
++
++/-! ## Witnesses tied to the run
++
++A statement that some state `d` exists with a property says nothing when `d` ranges over every
++machine state.  The witnesses below are tied to the frame's own run: a world state of a configuration
++the run passes through on its way to `T` (`StateBefore`), and a `STATICCALL` step the run takes
++(`StaticStep`).  With the steps that name their nodes, these become nodes of the frame's chain
++(`StateBefore.node`, `StaticStep.reply`).
++-/
++
++/-- `F` is a node of `R`'s own chain at or before `N`. -/
++def RunNode (R N F : Exec.Deriv) : Prop :=
++  Exec.Deriv.ParentPrefix R F ∧ Exec.Deriv.ParentPrefix F N
++
++/-- `w` has the world state of a configuration from which the lifted run reaches `T`. -/
++def StateBefore (P : Sevm → Devm → Ninst → Devm → Prop) (fs : List SFunc) (sevm : Sevm)
++    (T : Conf) (w : Devm) : Prop :=
++  ∃ a : Conf, Reach P fs sevm a T ∧ a.d.state = w.state
++
++/-- A lifted `STATICCALL` step whose reply is `out`, and which `t`, called from the step's own
++machine with `input`, answers with `out`. -/
++def StaticStep (P : Sevm → Devm → Ninst → Devm → Prop) (sevm : Sevm) (t : Adr)
++    (input out : Bytes) : Prop :=
++  ∃ c c' : Devm, P sevm c (.exec .staticcall) c' ∧ c'.returnData = out ∧
++    StaticAnswered sevm c t input out
++
++/-- The frame `R`, on its way to `N`, executed a `STATICCALL` at a node `F` whose reply is `out`, and
++the account `t`, called as a static call from `F`'s world state with `input`, answers with `out`. -/
++def StaticReply (R N : Exec.Deriv) (t : Adr) (input out : Bytes) : Prop :=
++  ∃ F F' : Exec.Deriv, Exec.Deriv.ParentPrefix R F ∧ Exec.Deriv.ParentStep F' F ∧
++    Exec.Deriv.ParentPrefix F' N ∧ Ninst.At F.sevm.code F.pc (.exec .staticcall) ∧
++    F'.devm.returnData = out ∧ StaticAnswered R.sevm F.devm t input out
++
++/-- A static call's answer depends on the caller's world state only. -/
++theorem StaticAnswered.of_state {sevm : Sevm} {b b' : Devm} {t : Adr} {input out : Bytes}
++    (hs : b.state = b'.state) (h : StaticAnswered sevm b t input out) :
++    StaticAnswered sevm b' t input out := by
++  have hc : ∀ a, b.getCode a = b'.getCode a := fun a => by
++    simp only [Devm.getCode, Devm.getAcct, hs]
++  obtain ⟨parent, child, xl, dp, na, code, gas, hp, hdel, rest⟩ := h
++  refine ⟨parent, child, xl, dp, na, code, gas, hp.trans hs, ?_, rest⟩
++  simpa only [hc] using hdel
++
++theorem StateBefore.congr {P : Sevm → Devm → Ninst → Devm → Prop} {fs : List SFunc} {sevm : Sevm}
++    {T : Conf} {w w' : Devm} (hs : w.state = w'.state) (h : StateBefore P fs sevm T w) :
++    StateBefore P fs sevm T w' :=
++  let ⟨a, r, e⟩ := h
++  ⟨a, r, e.trans hs⟩
++
++/-- A selected `SLOAD` leaves the world state alone. -/
++theorem state_afterSload (sevm : Sevm) (b : Devm) (k : B256) :
++    (afterSload sevm b k).state = b.state := by
++  unfold afterSload
++  split <;> rfl
++
++/-- A stored word depends on the world state only. -/
++theorem getStorVal_congr {d d' : Devm} (h : d.state = d'.state) (a : Adr) (k : B256) :
++    d.getStorVal a k = d'.getStorVal a k := by
++  simp only [Devm.getStorVal, Devm.getAcct, h]
++
++/-- A state before the run's target is a node's state. -/
++theorem StateBefore.node {R N : Exec.Deriv} {fs : List SFunc} {sevm : Sevm} {T : Conf} {w : Devm}
++    (h : StateBefore (StepOn R N) fs sevm T w) (chain : Exec.Deriv.ParentPrefix R N)
++    (hT : T.d = N.devm) :
++    ∃ F : Exec.Deriv, RunNode R N F ∧ F.devm.state = w.state := by
++  obtain ⟨a, run, hs⟩ := h
++  rw [← hs]
++  clear hs
++  induction run using Relation.ReflTransGen.head_induction_on with
++  | refl => exact ⟨N, ⟨chain, .refl _⟩, by rw [hT]⟩
++  | @head a b step _ ih =>
++    obtain ⟨F, hF, hs⟩ := ih
++    cases step with
++    | next h =>
++      obtain ⟨-, F, F', hR, edge, hN, hd, -, -⟩ := h
++      exact ⟨F, ⟨hR, .step edge hN⟩, by rw [hd]⟩
++    | pcAt h _ =>
++      obtain ⟨-, F, F', hR, edge, hN, hd, -, -⟩ := h
++      exact ⟨F, ⟨hR, .step edge hN⟩, by rw [hd]⟩
++    | dest h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++    | zero t h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++    | succ t w hw h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++    | toZero t h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++    | toSucc t w hw hk h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++    | jump t hk h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++    | call t hk h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++    | ret t h => exact ⟨F, hF, hs.trans (Devm.Rel.state h).symm⟩
++
++/-- A lifted `STATICCALL` step with named nodes is a reply the frame received. -/
++theorem StaticStep.reply {R N : Exec.Deriv} {t : Adr} {input out : Bytes}
++    (h : StaticStep (StepOn R N) R.sevm t input out) : StaticReply R N t input out := by
++  obtain ⟨c, c', ⟨-, F, F', hR, edge, hN, hd, hd', at'⟩, hret, ans⟩ := h
++  subst hd hd'
++  exact ⟨F, F', hR, edge, hN, at' (by intro e; cases e), hret, ans⟩
++
++/-! ## Successful frames -/
++
++section Halt
++
++variable {P : Sevm → Devm → Ninst → Devm → Prop} {fs : List SFunc} {sevm : Sevm}
++
++/-- Run `g` from `d` to the halt leaving `d''`, or to its return and then the pending continuations
++in `S` in order, one of which halts. -/
++def RunsToHalt (P : Sevm → Devm → Ninst → Devm → Prop) (fs : List SFunc) (sevm : Sevm) :
++    SFunc → List SFunc → Devm → Devm → Prop
++  | g, [], d, d'' => SFunc.RunP P fs sevm d g (.halted d'')
++  | g, s :: S, d, d'' => SFunc.RunP P fs sevm d g (.halted d'') ∨
++      ∃ d₁, SFunc.RunP P fs sevm d g (.returned d₁) ∧ RunsToHalt P fs sevm s S d₁ d''
++
++theorem RunsToHalt.halted {g : SFunc} {S : List SFunc} {d d'' : Devm}
++    (r : SFunc.RunP P fs sevm d g (.halted d'')) : RunsToHalt P fs sevm g S d d'' := by
++  cases S with
++  | nil => exact r
++  | cons s S => exact .inl r
++
++theorem RunsToHalt.of_head {g g₁ : SFunc} {d d₁ : Devm} {S : List SFunc} {d'' : Devm}
++    (h : ∀ {o}, SFunc.RunP P fs sevm d₁ g₁ o → SFunc.RunP P fs sevm d g o)
++    (run : RunsToHalt P fs sevm g₁ S d₁ d'') : RunsToHalt P fs sevm g S d d'' := by
++  cases S with
++  | nil => exact h run
++  | cons s S =>
++    rcases run with r | ⟨e, r, rest⟩
++    · exact .inl (h r)
++    · exact .inr ⟨e, h r, rest⟩
++
++/-- A step taken before a halting run prepends to it. -/
++theorem RunsToHalt.back {d d₁ d'' : Devm} {g g₁ : SFunc} {S S₁ : List SFunc}
++    (step : ConfStep P fs sevm ⟨d, g, S⟩ ⟨d₁, g₁, S₁⟩) (run : RunsToHalt P fs sevm g₁ S₁ d₁ d'') :
++    RunsToHalt P fs sevm g S d d'' := by
++  generalize ha : (⟨d, g, S⟩ : Conf) = a at step
++  generalize hb : (⟨d₁, g₁, S₁⟩ : Conf) = b at step
++  cases step with
++  | next h => cases ha; cases hb; exact RunsToHalt.of_head (fun r => .next h r) run
++  | dest h => cases ha; cases hb; exact RunsToHalt.of_head (fun r => .dest h r) run
++  | zero t h => cases ha; cases hb; exact RunsToHalt.of_head (fun r => .zero t h r) run
++  | succ t w hw h => cases ha; cases hb; exact RunsToHalt.of_head (fun r => .succ t w hw h r) run
++  | toZero t h => cases ha; cases hb; exact RunsToHalt.of_head (fun r => .toZero t h r) run
++  | toSucc t w hw hk h =>
++    cases ha; cases hb; exact RunsToHalt.of_head (fun r => .toSucc t w hw hk h r) run
++  | jump t hk h => cases ha; cases hb; exact RunsToHalt.of_head (fun r => .jump t hk h r) run
++  | pcAt h hr => cases ha; cases hb; exact RunsToHalt.of_head (fun r => .pcAt h hr r) run
++  | call t hk h =>
++    cases ha; cases hb
++    rcases run with r | ⟨e, callee, rest⟩
++    · exact RunsToHalt.halted (.callHalt t hk h r)
++    · exact RunsToHalt.of_head (fun r => .callRet t hk h callee r) rest
++  | ret t h =>
++    cases ha; cases hb
++    exact .inr ⟨_, .ret t h, run⟩
++
++/-- A reach to a terminal node that halts is a halting run of the tree it starts from. -/
++theorem Reach.runsToHalt {a T : Conf} {l : Linst} {d'' : Devm} (h : Reach P fs sevm a T)
++    (hT : T.f = .last l) (hl : Linst.Run sevm T.d l (.ok d'')) :
++    RunsToHalt P fs sevm a.f a.K a.d d'' := by
++  induction h using Relation.ReflTransGen.head_induction_on with
++  | refl =>
++    rw [hT]
++    exact RunsToHalt.halted (.last hl)
++  | head step _ ih => exact RunsToHalt.back step ih
++
++/-- A halting run starts with a run of its first tree, to the halt or to a return. -/
++theorem RunsToHalt.run {g : SFunc} {S : List SFunc} {d d'' : Devm}
++    (h : RunsToHalt P fs sevm g S d d'') : ∃ o, SFunc.RunP P fs sevm d g o := by
++  cases S with
++  | nil => exact ⟨_, h⟩
++  | cons s S =>
++    rcases h with r | ⟨_, r, -⟩
++    · exact ⟨_, r⟩
++    · exact ⟨_, r⟩
++
++end Halt
++
++/-- A successful halting step decodes a terminal instruction that runs to the halt. -/
++theorem halt_decode {pc : Nat} {sevm : Sevm} {d post : Devm}
++    (h : Evm.step ⟨pc, sevm, d⟩ = .halt (.ok post)) :
++    ∃ l, Linst.At sevm.code pc l ∧ Linst.Run sevm d l (.ok post) := by
++  unfold Evm.step at h
++  rcases hg : Evm.getInst ⟨pc, sevm, d⟩ with _ | i
++  · rw [hg] at h
++    cases h
++  · rw [hg] at h
++    cases i with
++    | next n => exact (Ninst.step_ne_halt_ok h).elim
++    | jump j =>
++      dsimp only at h
++      rcases hr : j.run ⟨pc, sevm, d⟩ with e | ⟨pc', d'⟩ <;> rw [hr] at h <;> cases h
++    | last l =>
++      refine ⟨l, hg, ?_⟩
++      dsimp only at h
++      injection h
++
++/-- **A successful frame's source run, with named nodes.**  From a placed cursor at a node `A` of
++the chain of `R`, with `A` succeeding, the cursor's tree runs from `A`'s state over steps that name
++their nodes on `R`'s chain, up to the node `H` that halts the frame.  `CursorOK.sourceRunH` with
++`StepOn R H` steps in place of `StepIn`. -/
++theorem _root_.Blanc.Lift.CursorOK.sourceRunOn {code : ByteArray} {c : Cert}
++    (checked : Cert.check code c = true)
++    {R A : Exec.Deriv} {κ : Cursor} (placed : CursorOK code c A κ)
++    (earlier : Exec.Deriv.ParentPrefix R A) {post : Devm} (success : A.exn = .ok post)
++    (hsg : R.sevm.benvStat.rules.stateGas = none) :
++    ∃ H : Exec.Deriv, Exec.Deriv.ParentPrefix R H ∧
++      ∃ outcome, SFunc.RunP (StepOn R H) c.prog R.sevm A.devm κ.f outcome := by
++  obtain ⟨H, hAH, hstep⟩ : ∃ H : Exec.Deriv, Exec.Deriv.ParentPrefix A H ∧
++      Evm.step ⟨H.pc, H.sevm, H.devm⟩ = .halt (.ok post) := by
++    obtain ⟨apc, asevm, ad, aexn, arun⟩ := A
++    dsimp only at success
++    subst success
++    exact Exec.Deriv.exists_halt arun
++  obtain ⟨l, hat, hl⟩ := halt_decode hstep
++  obtain ⟨κ', observed, placed'⟩ := placed.observedReach_from_cut checked earlier hAH hsg
++  have tree := placed'.tree_of_last hat
++  have hRH := earlier.trans hAH
++  have hsevm : H.sevm = R.sevm := Blanc.Exec.Deriv.ParentPrefix.sevm_eq hRH
++  rw [hsevm] at hl
++  have run := Reach.runsToHalt (ObservedReach.toStepOn observed) tree hl
++  exact ⟨H, hRH, run.run⟩
++
++end Blanc.Lift.RunReplies
+diff --git a/Blanc/Lift/RunRepliesRefute.lean b/Blanc/Lift/RunRepliesRefute.lean
+new file mode 100644
+index 0000000..c906598
+--- /dev/null
++++ b/Blanc/Lift/RunRepliesRefute.lean
+@@ -0,0 +1,294 @@
++import Blanc.ForwardSha256
++
++/-!
++# The run-free reply premise fails below the call-depth limit
++
++A premise of the form `∀ d d', Ninst.Run sevm d (.exec .staticcall) d' → d'.returnData.length <
++2 ^ 200` quantifies over every machine state, not over the states of one run.  Below the call-depth
++limit it is false on every covered fork: a `STATICCALL` (or a zero-value `CALL`) to the identity
++precompile at address `4`, with a `2 ^ 200`-byte input window and gas enough for the window, returns
++its input as its reply.  A statement that assumes the premise of a frame below the depth limit is
++vacuous.  `Blanc.Lift.RunReplies` states the bound of the frame's own replies instead.
++-/
++
++namespace Blanc.Lift.RunReplies.Refute
++
++open Jaune Blanc
++
++/-- The identity precompile returns its input when its gas covers the word cost. -/
++theorem executeId_of_gas {evm : Evm}
++    (hgas : 15 + 3 * ceilDiv evm.sta.data.length 32 ≤ evm.dyna.gasLeft) :
++    executeId evm = .ok (15 + 3 * ceilDiv evm.sta.data.length 32) evm.sta.data := by
++  simp only [executeId, PrecompResult.chargeGas, hgas, ite_true]
++
++theorem isPrecomp_four {f : Fork} (h : CoveredFork f) : decide (f.ruleSet.isPrecomp 4) = true :=
++  h.cases (motive := fun f => decide (f.ruleSet.isPrecomp 4) = true) (by decide) (by decide)
++    (by decide) (by decide)
++
++theorem accessCost_le (a : Adr) (s : AdrSet) : accessCost a s ≤ 2600 := by
++  unfold accessCost
++  split <;> simp only [gasWarmAccess, gasColdAccountAccess] <;> omega
++
++theorem toNat_two_pow_255 : (Nat.toB256 (2 ^ 255)).toNat = 2 ^ 255 :=
++  B256.toNat_toB256_of_lt (by norm_num)
++
++/-- The gas split of a call with `2 ^ 255` gas requested from a frame holding `2 ^ 256` more than
++the memory charge: the child gets the full request. -/
++theorem split_of_rich {G ext acc mcc mcs : Nat} (hacc : acc ≤ 2600) (hG : ext + 2 ^ 256 ≤ G)
++    (h : calculateMsgCallGas 0 (2 ^ 255) G ext acc = ⟨mcc, mcs⟩) :
++    mcs = 2 ^ 255 ∧ mcc + ext ≤ G := by
++  unfold calculateMsgCallGas at h
++  rw [if_neg (by omega)] at h
++  have hmin : min (2 ^ 255) (except64th (G - ext - acc)) = 2 ^ 255 := by
++    apply Nat.min_eq_left
++    unfold except64th
++    omega
++  rw [hmin] at h
++  obtain ⟨h1, h2⟩ := Prod.mk.inj h
++  simp only [if_pos] at h2
++  omega
++
++/-- The input of a call message read out of memory has the window's length. -/
++theorem sliceD_length (m : Mem) (i n : Nat) : (m.data.sliceD i n 0).length = n := by
++  rw [Array.sliceD_eq_map, List.length_map, List.length_range]
++
++/-- **A long reply to a `STATICCALL`.**  Below the depth limit, a `STATICCALL` of the identity
++precompile with gas `2 ^ 255` and an input window of `L < 2 ^ 256` bytes whose word cost the
++request covers, from a state with `2 ^ 256` gas beyond the memory charge and no delegation at
++address `4`, succeeds with return data of length `L`. -/
++theorem staticcall_identity {sevm : Sevm} {devm : Devm} {s : List B256} {L : Nat}
++    (hstk : devm.stack = Nat.toB256 (2 ^ 255) :: (4 : B256) :: 0 :: Nat.toB256 L :: 0 :: 0 :: s)
++    (hL : L < 2 ^ 256) (hcost : 15 + 3 * ceilDiv L 32 ≤ 2 ^ 255)
++    (hnodeleg : getDelegatedCodeAddress (devm.getCode 4) = none)
++    (hfork : CoveredFork sevm.benvStat.fork) (hdepth : sevm.depth ≠ 0)
++    (hgas : calculateMemoryGasCost (memExtsSize devm.memory.size [⟨0, L⟩, ⟨0, 0⟩]) + 2 ^ 256 ≤
++      devm.gasLeft)
++    (hroom : s.length < 1024) :
++    ∃ post, Ninst.Run sevm devm (.exec .staticcall) post ∧ post.returnData.length = L := by
++  have hLnat : (Nat.toB256 L).toNat = L := B256.toNat_toB256_of_lt hL
++  have h0 : (0 : B256).toNat = 0 := rfl
++  have h4 : (4 : B256).toAdr = 4 := rfl
++  let base := devm.setMach ⟨s, devm.memory, devm.gasLeft, devm.stateGas⟩
++  let ext := base.extCost [⟨0, L⟩, ⟨0, 0⟩]
++  let d0 := addAccessedAddress base 4
++  have hdel : accessDelegation d0 4 = ⟨false, 4, base.state.getCode 4, 0, d0⟩ := by
++    dsimp only [d0]
++    unfold accessDelegation
++    simp only [show (addAccessedAddress base 4).state.getCode 4 = base.state.getCode 4 from rfl,
++      show getDelegatedCodeAddress (base.state.getCode 4) = none from hnodeleg]
++  obtain ⟨mcc, mcs, hsplit⟩ : ∃ mcc mcs,
++      calculateMsgCallGas 0 (2 ^ 255) d0.gasLeft ext (accessCost 4 base.accessedAddresses + 0) =
++        ⟨mcc, mcs⟩ := ⟨_, _, rfl⟩
++  obtain ⟨hmcs, hgasle⟩ := split_of_rich (by have := accessCost_le 4 base.accessedAddresses; omega)
++    (by
++      have hle : ext ≤ calculateMemoryGasCost (memExtsSize devm.memory.size [⟨0, L⟩, ⟨0, 0⟩]) :=
++        Nat.sub_le _ _
++      change ext + 2 ^ 256 ≤ devm.gasLeft
++      omega) hsplit
++  have hstep := Xinst.step_staticcall_spawn (sevm := sevm) (devm := devm)
++    (hfork.callEra false) hstk
++    (show base.extCost [⟨(0 : B256).toNat, (Nat.toB256 L).toNat⟩, ⟨(0 : B256).toNat, (0 : B256).toNat⟩] = ext by
++      rw [hLnat, h0])
++    (by rw [h4]; exact hdel) (by rw [h4]) (by rw [toNat_two_pow_255]; exact hsplit) hgasle hdepth
++  rw [h4, h0, hLnat] at hstep
++  let p := callSpawnParent d0 (mcc + ext) 0 L 0 0
++  let msg := staticcallSpawnMsg sevm p mcs 4 4 0 L (base.state.getCode 4) false
++  have hbt : msg.benvAfterTransfer = .ok msg.benv := Msg.benvAfterTransfer_of_value_zero rfl
++  have hpre : (!((msg.withBenv msg.benv).disablePrecompiles) &&
++      decide ((msg.withBenv msg.benv).benv.stat.rules.isPrecomp 4)) = true := by
++    change decide (sevm.benvStat.fork.ruleSet.isPrecomp 4) = true
++    exact isPrecomp_four hfork
++  let cev := initEvm (msg.withBenv msg.benv)
++  have hlen : cev.sta.data.length = L := by
++    change (p.memory.data.sliceD 0 L 0).length = L
++    exact sliceD_length _ _ _
++  have hfund : 15 + 3 * ceilDiv cev.sta.data.length 32 ≤ cev.dyna.gasLeft := by
++    rw [hlen]
++    change 15 + 3 * ceilDiv L 32 ≤ mcs
++    rw [hmcs]
++    exact hcost
++  let child := (cev.dyna.withGasLeft (cev.dyna.gasLeft - (15 + 3 * ceilDiv cev.sta.data.length 32))).withOutput
++    cev.sta.data
++  have hx : executePrecomp (initEvm ((Frame.ofCall msg).inner.withBenv msg.benv)) 4 = .ok child := by
++    change applyPrecompResult cev (executeId cev) = _
++    rw [executeId_of_gas hfund]
++    rfl
++  have henter : (Frame.ofCall msg).enter = .done ((Frame.ofCall msg).settle (.ok child)) := by
++    rw [Frame.enter_eq_done_executePrecomp (f := Frame.ofCall msg) hbt rfl hpre, hx]
++  have hsettle : (Frame.ofCall msg).settle (.ok child) = .ok child := by
++    rw [Frame.settle_eq_settleMsg_handleErrorWith, executeCode.handleErrorWith_ok]
++    have hsweep : msg.benv.stat.rules.settle.touchedSweep = false := by
++      change sevm.benvStat.fork.ruleSet.settle.touchedSweep = false
++      exact hfork.cases (motive := fun f => f.ruleSet.settle.touchedSweep = false) rfl rfl rfl rfl
++    have hchildError : child.error = none := rfl
++    simp only [Frame.settleMsg, Frame.ofCall, Bool.false_eq_true, ↓reduceIte,
++      processMessage.settle, Except.bind_ok, hchildError, Option.isSome_none,
++      Devm.recordTouch_of_not_touchedSweep hsweep]
++  have hroom' : p.stack.length < 1024 := by
++    change s.length < 1024
++    exact hroom
++  let post := (((incorporateChildOnSuccess p child child.output).setMach
++      ⟨1 :: p.stack, p.memory, p.gasLeft + child.gasLeft, p.stateGas⟩).memWrite 0
++        (child.output.take 0))
++  have hres : Resume.run (.call p 0 0) ((Frame.ofCall msg).settle (.ok child)) = .ok post := by
++    rw [hsettle, Resume.run_call_ok (by rfl) hroom']
++    have hstateGas : (incorporateChildOnSuccess p child child.output).stateGas = p.stateGas := by
++      unfold incorporateChildOnSuccess
++      rfl
++    rw [hstateGas]
++  have hrun := Ninst.childlessRunCompiled_exec_doneFrame hstep henter hres
++  refine ⟨post, ⟨.none, trivial, 0, hrun 0⟩, ?_⟩
++  change child.output.length = L
++  exact hlen
++
++/-- **A long reply to a `CALL`.**  Below the depth limit, a zero-value `CALL` of the identity
++precompile with gas `2 ^ 255` and an input window of `L < 2 ^ 256` bytes whose word cost the
++request covers, from a state with `2 ^ 256` gas beyond the memory charge and no delegation at
++address `4`, succeeds with return data of length `L`. -/
++theorem call_identity {sevm : Sevm} {devm : Devm} {s : List B256} {L : Nat}
++    (hstk : devm.stack =
++      Nat.toB256 (2 ^ 255) :: (4 : B256) :: 0 :: 0 :: Nat.toB256 L :: 0 :: 0 :: s)
++    (hL : L < 2 ^ 256) (hcost : 15 + 3 * ceilDiv L 32 ≤ 2 ^ 255)
++    (hnodeleg : getDelegatedCodeAddress (devm.getCode 4) = none)
++    (hfork : CoveredFork sevm.benvStat.fork) (hdepth : sevm.depth ≠ 0)
++    (hgas : calculateMemoryGasCost (memExtsSize devm.memory.size [⟨0, L⟩, ⟨0, 0⟩]) + 2 ^ 256 ≤
++      devm.gasLeft)
++    (hroom : s.length < 1024) :
++    ∃ post, Ninst.Run sevm devm (.exec .call) post ∧ post.returnData.length = L := by
++  have hLnat : (Nat.toB256 L).toNat = L := B256.toNat_toB256_of_lt hL
++  have h0 : (0 : B256).toNat = 0 := rfl
++  have h4 : (4 : B256).toAdr = 4 := rfl
++  let base := devm.setMach ⟨s, devm.memory, devm.gasLeft, devm.stateGas⟩
++  let ext := base.extCost [⟨0, L⟩, ⟨0, 0⟩]
++  let d0 := addAccessedAddress base 4
++  have hdel : accessDelegation d0 4 = ⟨false, 4, base.state.getCode 4, 0, d0⟩ := by
++    dsimp only [d0]
++    unfold accessDelegation
++    simp only [show (addAccessedAddress base 4).state.getCode 4 = base.state.getCode 4 from rfl,
++      show getDelegatedCodeAddress (base.state.getCode 4) = none from hnodeleg]
++  obtain ⟨mcc, mcs, hsplit⟩ : ∃ mcc mcs,
++      calculateMsgCallGas 0 (2 ^ 255) d0.gasLeft ext (accessCost 4 base.accessedAddresses + 0) =
++        ⟨mcc, mcs⟩ := ⟨_, _, rfl⟩
++  obtain ⟨hmcs, hgasle⟩ := split_of_rich (by have := accessCost_le 4 base.accessedAddresses; omega)
++    (by
++      have hle : ext ≤ calculateMemoryGasCost (memExtsSize devm.memory.size [⟨0, L⟩, ⟨0, 0⟩]) :=
++        Nat.sub_le _ _
++      change ext + 2 ^ 256 ≤ devm.gasLeft
++      omega) hsplit
++  have hstep := Xinst.step_call_zero_value_spawn (sevm := sevm) (devm := devm)
++    (hfork.callEra false) hstk
++    (show base.extCost [⟨(0 : B256).toNat, (Nat.toB256 L).toNat⟩, ⟨(0 : B256).toNat, (0 : B256).toNat⟩] = ext by
++      rw [hLnat, h0])
++    (by rw [h4]; exact hdel) (by rw [h4]) (by rw [toNat_two_pow_255]; exact hsplit) hgasle hdepth
++  rw [h4, h0, hLnat] at hstep
++  let p := callSpawnParent d0 (mcc + ext) 0 L 0 0
++  let msg := callSpawnMsg sevm p mcs 4 4 0 L (base.state.getCode 4) false
++  have hbt : msg.benvAfterTransfer = .ok msg.benv := Msg.benvAfterTransfer_of_value_zero rfl
++  have hpre : (!((msg.withBenv msg.benv).disablePrecompiles) &&
++      decide ((msg.withBenv msg.benv).benv.stat.rules.isPrecomp 4)) = true := by
++    change decide (sevm.benvStat.fork.ruleSet.isPrecomp 4) = true
++    exact isPrecomp_four hfork
++  let cev := initEvm (msg.withBenv msg.benv)
++  have hlen : cev.sta.data.length = L := by
++    change (p.memory.data.sliceD 0 L 0).length = L
++    exact sliceD_length _ _ _
++  have hfund : 15 + 3 * ceilDiv cev.sta.data.length 32 ≤ cev.dyna.gasLeft := by
++    rw [hlen]
++    change 15 + 3 * ceilDiv L 32 ≤ mcs
++    rw [hmcs]
++    exact hcost
++  let child := (cev.dyna.withGasLeft (cev.dyna.gasLeft - (15 + 3 * ceilDiv cev.sta.data.length 32))).withOutput
++    cev.sta.data
++  have hx : executePrecomp (initEvm ((Frame.ofCall msg).inner.withBenv msg.benv)) 4 = .ok child := by
++    change applyPrecompResult cev (executeId cev) = _
++    rw [executeId_of_gas hfund]
++    rfl
++  have henter : (Frame.ofCall msg).enter = .done ((Frame.ofCall msg).settle (.ok child)) := by
++    rw [Frame.enter_eq_done_executePrecomp (f := Frame.ofCall msg) hbt rfl hpre, hx]
++  have hsettle : (Frame.ofCall msg).settle (.ok child) = .ok child := by
++    rw [Frame.settle_eq_settleMsg_handleErrorWith, executeCode.handleErrorWith_ok]
++    have hsweep : msg.benv.stat.rules.settle.touchedSweep = false := by
++      change sevm.benvStat.fork.ruleSet.settle.touchedSweep = false
++      exact hfork.cases (motive := fun f => f.ruleSet.settle.touchedSweep = false) rfl rfl rfl rfl
++    have hchildError : child.error = none := rfl
++    simp only [Frame.settleMsg, Frame.ofCall, Bool.false_eq_true, ↓reduceIte,
++      processMessage.settle, Except.bind_ok, hchildError, Option.isSome_none,
++      Devm.recordTouch_of_not_touchedSweep hsweep]
++  have hroom' : p.stack.length < 1024 := by
++    change s.length < 1024
++    exact hroom
++  let post := (((incorporateChildOnSuccess p child child.output).setMach
++      ⟨1 :: p.stack, p.memory, p.gasLeft + child.gasLeft, p.stateGas⟩).memWrite 0
++        (child.output.take 0))
++  have hres : Resume.run (.call p 0 0) ((Frame.ofCall msg).settle (.ok child)) = .ok post := by
++    rw [hsettle, Resume.run_call_ok (by rfl) hroom']
++    have hstateGas : (incorporateChildOnSuccess p child child.output).stateGas = p.stateGas := by
++      unfold incorporateChildOnSuccess
++      rfl
++    rw [hstateGas]
++  have hrun := Ninst.childlessRunCompiled_exec_doneFrame hstep henter hres
++  refine ⟨post, ⟨.none, trivial, 0, hrun 0⟩, ?_⟩
++  change child.output.length = L
++  exact hlen
++
++theorem nodeleg_default : getDelegatedCodeAddress ((default : Devm).getCode 4) = none := by
++  have hc : (default : Devm).getCode 4 = ByteArray.empty := rfl
++  rw [hc]
++  decide
++
++/-! ## Witness states -/
++
++/-- The memory charge of a `2 ^ 200`-byte input window from empty memory. -/
++def longCharge : Nat :=
++  calculateMemoryGasCost (memExtsSize (default : Devm).memory.size [⟨0, 2 ^ 200⟩, ⟨0, 0⟩])
++
++/-- A state set up for `STATICCALL(2 ^ 255, 4, 0, 2 ^ 200, 0, 0)` in an empty world. -/
++def staticState : Devm := (default : Devm).setMach
++  ⟨[Nat.toB256 (2 ^ 255), 4, 0, Nat.toB256 (2 ^ 200), 0, 0], (default : Devm).memory,
++    longCharge + 2 ^ 256, (default : Devm).stateGas⟩
++
++/-- A state set up for `CALL(2 ^ 255, 4, 0, 0, 2 ^ 200, 0, 0)` in an empty world. -/
++def callState : Devm := (default : Devm).setMach
++  ⟨[Nat.toB256 (2 ^ 255), 4, 0, 0, Nat.toB256 (2 ^ 200), 0, 0], (default : Devm).memory,
++    longCharge + 2 ^ 256, (default : Devm).stateGas⟩
++
++theorem long_lt : 2 ^ 200 < 2 ^ 256 := by norm_num
++
++theorem long_cost : 15 + 3 * ceilDiv (2 ^ 200) 32 ≤ 2 ^ 255 := by
++  unfold ceilDiv
++  norm_num
++
++/-- **A `STATICCALL` below the depth limit that returns `2 ^ 200` bytes.** -/
++theorem staticcall_long_reply {sevm : Sevm} (hfork : CoveredFork sevm.benvStat.fork)
++    (hdepth : sevm.depth ≠ 0) :
++    ∃ d', Ninst.Run sevm staticState (.exec .staticcall) d' ∧ d'.returnData.length = 2 ^ 200 :=
++  staticcall_identity (devm := staticState) (s := []) (L := 2 ^ 200) rfl long_lt long_cost
++    nodeleg_default hfork hdepth (Nat.le_refl _) (by decide)
++
++/-- **A `CALL` below the depth limit that returns `2 ^ 200` bytes.** -/
++theorem call_long_reply {sevm : Sevm} (hfork : CoveredFork sevm.benvStat.fork)
++    (hdepth : sevm.depth ≠ 0) :
++    ∃ d', Ninst.Run sevm callState (.exec .call) d' ∧ d'.returnData.length = 2 ^ 200 :=
++  call_identity (devm := callState) (s := []) (L := 2 ^ 200) rfl long_lt long_cost
++    nodeleg_default hfork hdepth (Nat.le_refl _) (by decide)
++
++/-- **The run-free `STATICCALL` premise is false below the depth limit.** -/
++theorem not_all_staticcall_replies_short {sevm : Sevm} (hfork : CoveredFork sevm.benvStat.fork)
++    (hdepth : sevm.depth ≠ 0) :
++    ¬ ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .staticcall) d' →
++      d'.returnData.length < 2 ^ 200 := by
++  intro h
++  obtain ⟨d', run, len⟩ := staticcall_long_reply hfork hdepth
++  have := h run
++  omega
++
++/-- **The run-free `CALL` premise is false below the depth limit.** -/
++theorem not_all_call_replies_short {sevm : Sevm} (hfork : CoveredFork sevm.benvStat.fork)
++    (hdepth : sevm.depth ≠ 0) :
++    ¬ ∀ {d d' : Devm}, Ninst.Run sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200 := by
++  intro h
++  obtain ⟨d', run, len⟩ := call_long_reply hfork hdepth
++  have := h run
++  omega
++
++end Blanc.Lift.RunReplies.Refute
+-- 
+2.50.1 (Apple Git-155)
+

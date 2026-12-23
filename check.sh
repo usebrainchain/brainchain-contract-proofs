@@ -13,7 +13,7 @@ set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=ea0cea0c0ea83eb9b394b988c664f06a59b58c1e
+PROOF_HEAD=5ddc08828d2a67076b5aaa4e2d24c57b3da2e136
 CHAIN_ID=0x430e7
 CHAIN_DEC=274663
 USER_RPC_URL=${RPC_URL:-}
@@ -71,6 +71,7 @@ MODULES=(
   Blanc.Lift.BrainChain.Board.RecordDecode Blanc.Lift.BrainChain.Board.MemLemmas
   Blanc.Lift.BrainChain.Board.TailLog Blanc.Lift.BrainChain.Board.RulingLog
   Blanc.Lift.BrainChain.Board.RulePaysLog Blanc.Lift.BrainChain.Board.AppealLog
+  Blanc.Lift.RunReplies Blanc.Lift.RunRepliesRefute Blanc.Lift.BrainChain.Board.Premises
 )
 
 case $SET in

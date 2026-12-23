@@ -43,4 +43,5 @@ MODULES=(
   Blanc.Lift.BrainChain.V370.Staking.Check Blanc.Lift.BrainChain.V370.Staking.Jumps
   Blanc.Lift.BrainChain.V370.StakingWs.Ann Blanc.Lift.BrainChain.V370.StakingWs.Check0 Blanc.Lift.BrainChain.V370.StakingWs.Check1 Blanc.Lift.BrainChain.V370.StakingWs.Check2 Blanc.Lift.BrainChain.V370.StakingWs.Check3 Blanc.Lift.BrainChain.V370.StakingWs.Check
   Blanc.Lift.BrainChain.V370.Staking.Guards Blanc.Lift.BrainChain.V370.Staking.Writes
+  Blanc.Lift.RunReplies Blanc.Lift.RunRepliesRefute Blanc.Lift.BrainChain.V370.Board.Premises
 )
