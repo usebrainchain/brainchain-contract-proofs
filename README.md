@@ -102,26 +102,28 @@ Read together: through the gate, a pause needs the owners' account or the watche
 
 The task board pays a task's funds to the account that delivered the work only when the task was accepted or a ruling went its way, and otherwise refunds the poster. That rule is proved per entry point: `Board.finalize_pays_on_acceptance` for settlement in every stored status, and `Board.rule_pays_on_ruling_by_log` and `Board.ruleAppeal_pays_on_ruling_by_log` for the payouts a ruling or an appeal ruling sets off, with the flag computed from what the DecisionLog returned.
 
-The statements rest on `ReachKit.lean`, which walks a frame's prefix to any external instruction it executes, and on lemmas for the safe-transfer helper (`safeTransfer_call`, `safeTransfer_returned`), the settlement arms (`settle_refund`, `settle_pay`), the appeal bond's payout (`bond114_call`, `bond114_returned` and their general forms) and the DecisionLog reads (`req148F_returned`). Their premises are listed in `CLAIMS.md`; the one shared by all is that no call's reply reaches 2^200 bytes, which the EVM's gas rule enforces and the model does not.
+The statements rest on `ReachKit.lean`, which walks a frame's prefix to any external instruction it executes, and on lemmas for the safe-transfer helper (`safeTransfer_call`, `safeTransfer_returned`), the settlement arms (`settle_refund`, `settle_pay`), the appeal bond's payout (`bond114_call`, `bond114_returned` and their general forms) and the DecisionLog reads (`req148F_returned`). Their premises are listed in `CLAIMS.md`. The one shared by all bounds the replies the frame itself receives: every `CALL` and `STATICCALL` the frame executes before the call in question returns fewer than 2^200 bytes (`CallReplies`). The EVM's gas rule guarantees this on a real chain; the model does not bound a reply's length. The flags and the bounty are read from the world at nodes of the frame's own run (`RunNode`), and each DecisionLog read is a `STATICCALL` node of that run, answered from that node's world (`StaticReply`).
+
+Until 23 December 2026 these theorems took a different reply premise: a bound on every reply the model allows from any machine state. `Board.runFree_replies_refuted` proves that premise false for every frame that can still make a call, so the earlier statements gave no guarantee about such frames. They are now stated as above, and `Board/Premises.lean` shows each premise can hold.
 
 Not proved: that the record the DecisionLog returns names this task as its subject, the appeal bond's recipient in `ruleAppeal`, and the board's balance as an invariant across transactions, which needs a history argument over every entry point.
 
 ## How it was checked
 
-- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 42 theorems in `lean/Axioms.lean`, fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
+- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 47 theorems in `lean/Axioms.lean` (42 about the contracts, and five that show their premises can hold or that the earlier reply premise could not), fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
 - **Kernel replay.** Every module the patches add is replayed declaration by declaration with `leanchecker`.
 - **Exact statements.** `lean/Claims.lean` restates every theorem and every definition its statement unfolds to, and `check.sh` elaborates it against the fresh build, so a weakened statement fails.
 - **The bytes are the chain's.** `check.sh` prints the certified bytes from Lean, hashes them and compares them with `eth_getCode` on chain 274663.
-- **Statement mutants.** One hundred copies of the proof modules (S1 to S100), each with one change to what a theorem states and the original proofs, were elaborated: the owners' or the DecisionLog's address moved by one, a seat read from the wrong slot, a selector swapped, a seat dropped from a conclusion or swapped for another, the change record read from the wrong mapping or the wrong byte, the grace period shortened by a second, the executed mark moved to another byte, a payee, a refund recipient or a ruling flag replaced, among others. Every copy was rejected (`controls/statement-mutants.py`); five of them (S27, S32, S79, S82, S83) by the elaborator's step budget rather than a type error. Fourteen bytecode mutants in `controls/` each change one byte of a deployed contract; the lifter still certifies the changed bytes and the proof it targets fails on them.
+- **Statement mutants.** One hundred and eight copies of the proof modules (S1 to S108), each with one change to what a theorem states and the original proofs, were elaborated: the owners' or the DecisionLog's address moved by one, a seat read from the wrong slot, a selector swapped, a seat dropped from a conclusion or swapped for another, the change record read from the wrong mapping or the wrong byte, the grace period shortened by a second, the executed mark moved to another byte, a payee, a refund recipient or a ruling flag replaced, a reply premise cut back to the frame's first node, a DecisionLog reply claimed on a shorter run than the frame's, among others. Every copy was rejected (`controls/statement-mutants.py`); twenty of them by the elaborator's step or recursion budget rather than a type error (`VERIFIED.md` lists them). Fourteen bytecode mutants in `controls/` each change one byte of a deployed contract; the lifter still certifies the changed bytes and the proof it targets fails on them.
 - **A bytecode mutant of the executor.** A copy of the executor's bytes with one byte changed, so that `execute` writes the record with `executed` left at 0, still yields a checked certificate and `execute_requires_open_change` still holds on it; the proof of `execute_marks_before_call` fails on it (`controls/execute-mark-mutant.sh`).
 - **A bytecode mutant of the gate.** A copy of the gate's bytes with one opcode changed, so that `setPaused` lets any caller through, still yields a checked certificate, and the proof of `setPaused_requires_safe_or_watcher` fails on it (`controls/gate-unpause-mutant.sh`). A Foundry run shows the statement is false for those bytes: a stranger can unpause (`tests/`).
 - **BrainChain's checker.** Each theorem was also submitted to lean-check as a contract property task against a kit that pins the chain, the address and the code hash; the verdicts are in `kits/`.
 
 ## Running the check
 
-`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `ee54937`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
+`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `5ddc088`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
 
-`VERIFIED.md` records a run: 4 min 53 s on 8 cores with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
+`VERIFIED.md` records the runs. The latest took 4 min 23 s on 8 cores, with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
 
 `controls/` holds the statement mutants and the bytecode mutants; run them from `work/blanc` after a check. `tests/` holds the Foundry run of the deployed gate bytes and the mutant (`forge test` in `tests/`). `scripts/rebuild.sh` rebuilds the contracts from source and compares them with `onchain/`; `scripts/seats.sh` reads the seats.
 
@@ -135,14 +137,14 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
   BrainChainKit.Gate.unpause_requires_safe ../brainchain-contract-proofs/kits/gate/solutions/unpause_requires_safe.lean
 ```
 
-`kits/*/verdicts.json` records the checker's answer for every theorem.
+`kits/*/verdicts.json` records the checker's answer for every theorem. The board payment kits (`kits/board-acceptance`, `kits/board-ruling`, `kits/board-ruling-log`) pin the twenty-patch model and were last checked with lean-check v0.3.1.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `check.sh` | the one-command check |
-| `lean/patches/` | twenty-three commits on top of Blanc `bdb2984` (0001 to 0019 for set 3.6.0, 0020 to 0023 for set 3.7.0), as `git format-patch` output |
+| `lean/patches/` | twenty-five commits on top of Blanc `bdb2984` (0001 to 0019 for set 3.6.0, 0020 to 0023 for set 3.7.0, then 0024 and 0025, which restate the payment and verdict theorems of both sets over the frame's own replies), as `git format-patch` output |
 | `lean/Claims.lean` | the exact statements, pinned |
 | `lean/Axioms.lean` | `#print axioms` for every headline theorem |
 | `lean/CodeHex.lean` | prints the certified bytes |
@@ -163,4 +165,4 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 
 ## Why patches on Blanc
 
-The Lean work is twenty-three commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `ee54937f05c3fd12e0fcdac2e92c0cca128f5518` hash for hash, and `check.sh` stops if it does not.
+The Lean work is twenty-five commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `5ddc08828d2a67076b5aaa4e2d24c57b3da2e136` hash for hash, and `check.sh` stops if it does not.

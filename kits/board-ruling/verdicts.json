@@ -1,20 +1,21 @@
 {
- "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:311c9bd00e20e9d0511d5bf0816cdbde36fac47d30572c25edaf5fd7b23c1811), run on 3 December 2026 with RPC_URL=https://rpc.usebrainchain.com; local runs, so the verdicts are not signed",
- "kit": "23c7d6ea8f3cb1cb4f6460eef9208323d37f833da65296b2207c62eecb91f47d",
+ "checker": "usebrainchain/lean-check v0.3.1 (commit 4f5850676cba2978bca697a728c2f9f9586eea8a), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:9d8b82ee24ffd6d9558e2bac7dc49a2014c83a5adf27c63c69c6e4ff9b14dd63), run on 23 December 2026 with RPC_URL=https://rpc.usebrainchain.com; local runs, so the verdicts are not signed",
+ "kit": "c546d04e0c202686fff373cd4ebf7ab24c6fdbadffdc5861fefe5d91e353f8ec",
  "admission": {
-  "kit": "23c7d6ea8f3cb1cb4f6460eef9208323d37f833da65296b2207c62eecb91f47d",
+  "kit": "c546d04e0c202686fff373cd4ebf7ab24c6fdbadffdc5861fefe5d91e353f8ec",
   "name": "brainchain-board-ruling",
   "steps": {
    "elan": 0.1,
-   "mathlib cache": 90.7,
-   "build": 397.0,
+   "mathlib cache": 68.7,
+   "build": 374.6,
    "challenge": 2.4,
-   "kernel replay": 225.6
+   "kernel replay": 78.9
   },
-  "head": "7394caf5f491856e3b601e95f1f489f2443b48f2",
-  "tree": "d90568e142386f9213047a207d21bd5cd7cee8fd",
+  "head": "f95457127f1a9d5a5a6d9f0be95c5d303e15aa39",
+  "tree": "62de55e74b6f29db73ee6ce0a482ed21e5c8548a",
   "lean": "v4.35.0",
   "changed": [
+   "Blanc/Lift/BrainChain/Board/AppealLog.lean",
    "Blanc/Lift/BrainChain/Board/AppealPays.lean",
    "Blanc/Lift/BrainChain/Board/AppealWalk.lean",
    "Blanc/Lift/BrainChain/Board/Bond.lean",
@@ -33,12 +34,20 @@
    "Blanc/Lift/BrainChain/Board/FinalizeSettled.lean",
    "Blanc/Lift/BrainChain/Board/Guards.lean",
    "Blanc/Lift/BrainChain/Board/Jumps.lean",
+   "Blanc/Lift/BrainChain/Board/MemFacts.lean",
+   "Blanc/Lift/BrainChain/Board/MemLemmas.lean",
+   "Blanc/Lift/BrainChain/Board/MemStore.lean",
    "Blanc/Lift/BrainChain/Board/Pay.lean",
    "Blanc/Lift/BrainChain/Board/PaySettle.lean",
+   "Blanc/Lift/BrainChain/Board/Premises.lean",
+   "Blanc/Lift/BrainChain/Board/RecordDecode.lean",
    "Blanc/Lift/BrainChain/Board/RulePays.lean",
+   "Blanc/Lift/BrainChain/Board/RulePaysLog.lean",
    "Blanc/Lift/BrainChain/Board/RuleWalk.lean",
    "Blanc/Lift/BrainChain/Board/Ruling.lean",
+   "Blanc/Lift/BrainChain/Board/RulingLog.lean",
    "Blanc/Lift/BrainChain/Board/Settle.lean",
+   "Blanc/Lift/BrainChain/Board/TailLog.lean",
    "Blanc/Lift/BrainChain/Board/Transfer.lean",
    "Blanc/Lift/BrainChain/Board/Writes.lean",
    "Blanc/Lift/BrainChain/BoardWs/Ann.lean",
@@ -68,7 +77,9 @@
    "Blanc/Lift/BrainChain/GateWs/Check0.lean",
    "Blanc/Lift/BrainChain/Query.lean",
    "Blanc/Lift/BrainChain/ReachKit.lean",
-   "Blanc/Lift/BrainChain/Walk.lean"
+   "Blanc/Lift/BrainChain/Walk.lean",
+   "Blanc/Lift/RunReplies.lean",
+   "Blanc/Lift/RunRepliesRefute.lean"
   ],
   "decls": [
    "BrainChainKit.BoardRuling.ruleAppeal_pays_on_ruling",
@@ -88,12 +99,8 @@
    "Blanc.Lift.BrainChain.Board.CheckPart3",
    "Blanc.Lift.BrainChain.Board.CheckTries",
    "Blanc.Lift.BrainChain.Board.Finalize",
-   "Blanc.Lift.BrainChain.Board.FinalizeAll",
-   "Blanc.Lift.BrainChain.Board.FinalizeAppealed",
    "Blanc.Lift.BrainChain.Board.FinalizePay",
    "Blanc.Lift.BrainChain.Board.FinalizeRuled",
-   "Blanc.Lift.BrainChain.Board.FinalizeSettled",
-   "Blanc.Lift.BrainChain.Board.Guards",
    "Blanc.Lift.BrainChain.Board.Jumps",
    "Blanc.Lift.BrainChain.Board.Pay",
    "Blanc.Lift.BrainChain.Board.PaySettle",
@@ -102,60 +109,19 @@
    "Blanc.Lift.BrainChain.Board.Ruling",
    "Blanc.Lift.BrainChain.Board.Settle",
    "Blanc.Lift.BrainChain.Board.Transfer",
-   "Blanc.Lift.BrainChain.Board.Writes",
-   "Blanc.Lift.BrainChain.BoardWs.Ann",
-   "Blanc.Lift.BrainChain.BoardWs.Check",
-   "Blanc.Lift.BrainChain.BoardWs.Check0",
-   "Blanc.Lift.BrainChain.BoardWs.Check1",
-   "Blanc.Lift.BrainChain.BoardWs.Check2",
-   "Blanc.Lift.BrainChain.BoardWs.Check3",
-   "Blanc.Lift.BrainChain.Executor.Cert",
-   "Blanc.Lift.BrainChain.Executor.Check",
-   "Blanc.Lift.BrainChain.Executor.CheckPart0",
-   "Blanc.Lift.BrainChain.Executor.CheckPart1",
-   "Blanc.Lift.BrainChain.Executor.CheckPart2",
-   "Blanc.Lift.BrainChain.Executor.CheckPart3",
-   "Blanc.Lift.BrainChain.Executor.CheckTries",
-   "Blanc.Lift.BrainChain.Executor.Execute",
-   "Blanc.Lift.BrainChain.Executor.Guards",
-   "Blanc.Lift.BrainChain.Executor.Jumps",
-   "Blanc.Lift.BrainChain.Executor.Marks",
-   "Blanc.Lift.BrainChain.Gate.Cert",
-   "Blanc.Lift.BrainChain.Gate.Check",
-   "Blanc.Lift.BrainChain.Gate.Guards",
-   "Blanc.Lift.BrainChain.Gate.Jumps",
-   "Blanc.Lift.BrainChain.Gate.Writes",
-   "Blanc.Lift.BrainChain.GateWs.Ann",
-   "Blanc.Lift.BrainChain.GateWs.Check",
-   "Blanc.Lift.BrainChain.GateWs.Check0",
    "Blanc.Lift.BrainChain.Query",
    "Blanc.Lift.BrainChain.ReachKit",
    "Blanc.Lift.BrainChain.Walk",
+   "Blanc.Lift.RunReplies",
    "BrainChainKit.Challenge"
   ],
-  "seconds": 729.5
+  "seconds": 538.1
  },
  "chain": {
   "chainId": 274663,
   "readAt": 6296
  },
  "verdicts": [
-  {
-   "decl": "BrainChainKit.BoardRuling.rule_pays_on_ruling",
-   "code": 0,
-   "accepted": true,
-   "stage": "done",
-   "axioms": [
-    "propext",
-    "Classical.choice",
-    "Quot.sound"
-   ],
-   "seconds": 16.5,
-   "solution": "solutions/rule_pays_on_ruling.lean",
-   "solutionSha256": "44d8a5ff17415acc5031f14d9f182c4a96c457e9ba8098537768865b227d012d",
-   "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
-   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.BoardRuling.rule_pays_on_ruling about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
-  },
   {
    "decl": "BrainChainKit.BoardRuling.ruleAppeal_pays_on_ruling",
    "code": 0,
@@ -166,11 +132,27 @@
     "Classical.choice",
     "Quot.sound"
    ],
-   "seconds": 16.4,
+   "seconds": 20.6,
    "solution": "solutions/ruleAppeal_pays_on_ruling.lean",
    "solutionSha256": "4f2d957ae9dbd665a81601c61a3e7f79f5cda124df5bb40b28bdf0509a73c442",
    "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
    "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.BoardRuling.ruleAppeal_pays_on_ruling about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
+  },
+  {
+   "decl": "BrainChainKit.BoardRuling.rule_pays_on_ruling",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 20.6,
+   "solution": "solutions/rule_pays_on_ruling.lean",
+   "solutionSha256": "44d8a5ff17415acc5031f14d9f182c4a96c457e9ba8098537768865b227d012d",
+   "codeSha256": "f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.BoardRuling.rule_pays_on_ruling about the bytes with SHA-256 f6b5c6254c9462c1f08fba8cc04eabcdb742d84eea66709d56d14fefc321b7ea"
   }
  ]
 }

@@ -16,6 +16,7 @@ import Blanc.Lift.BrainChain.Board.AppealPays
 import Blanc.Lift.BrainChain.Board.RulingLog
 import Blanc.Lift.BrainChain.Board.RulePaysLog
 import Blanc.Lift.BrainChain.Board.AppealLog
+import Blanc.Lift.BrainChain.Board.Premises
 
 /-!
 # Axioms behind every headline theorem
@@ -74,3 +75,10 @@ import Blanc.Lift.BrainChain.Board.AppealLog
 #print axioms Blanc.Lift.BrainChain.Board.req148F_returned
 #print axioms Blanc.Lift.BrainChain.Board.rule_pays_on_ruling_by_log
 #print axioms Blanc.Lift.BrainChain.Board.ruleAppeal_pays_on_ruling_by_log
+
+-- The premises are met, and the run-free premises they replace are false.
+#print axioms Blanc.Lift.BrainChain.Board.taskSlot_witness
+#print axioms Blanc.Lift.BrainChain.Executor.changeSlot_witness
+#print axioms Blanc.Lift.BrainChain.Board.replies_witness
+#print axioms Blanc.Lift.BrainChain.Board.runFree_replies_refuted
+#print axioms Blanc.Lift.BrainChain.Board.free_word

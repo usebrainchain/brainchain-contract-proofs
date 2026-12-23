@@ -24,7 +24,9 @@ The gate fixes the owners' account (`0x8d4b5d7e287ddf83c440a19b2dd6037f58723660`
 
 ## What is proved
 
-Every theorem below is about the bytes in the table, for any caller, calldata and starting storage, under the premises the repository's README lists for set 3.6.0 (a call frame that starts at the first instruction with an empty stack and memory, on a fork the model covers). Some add premises that two storage slots computed with Keccak-256 differ, or that a call's return data is shorter than 2^200 bytes. `CLAIMS.md` gives each theorem's premises, its file and the line of `lean/Claims.lean` that pins its exact statement.
+Every theorem below is about the bytes in the table, for any caller, calldata and starting storage, under the premises the repository's README lists for set 3.6.0 (a call frame that starts at the first instruction with an empty stack and memory, on a fork the model covers). Some add premises that two storage slots computed with Keccak-256 differ, or that the replies the frame itself receives are shorter than 2^200 bytes. `Board/Premises.lean` shows each of these premises can hold. `CLAIMS.md` gives each theorem's premises, its file and the line of `lean/Claims.lean` that pins its exact statement.
+
+Until 23 December 2026, seventeen of these theorems (the nine payment theorems carried over from set 3.6.0, `rule_pays_only_verified`, `ruleAppeal_pays_only_verified` and the six verdict theorems) took a reply premise that bounded every reply the model allows from any machine state. `Board.runFree_replies_refuted` proves that premise false for every frame that can still make a call, so those statements said nothing about such frames. They now bound only the replies the frame itself receives, read the words they name from nodes of the frame's own run, and the verdict theorems name the frame's own `STATICCALL` to address 1 where they named an answer from an arbitrary world.
 
 ### Carried over from set 3.6.0
 
@@ -49,7 +51,7 @@ Two 3.6.0 statements are false on the new bytes, because the functions they desc
 
 **The verdict path (TaskBoard).** A rule-graded task (one posted with a statement hash) pays only once the board's verdict signer has signed a pass for the delivered result.
 
-- `proveVerdict_signed_accepting`: a successful `proveVerdict` ran on a rule-graded task, and the ECRECOVER precompile answered with the board's stored verdict signer for the EIP-712 digest of an accepting verdict: this task, its stored result hash and statement hash, `accepted` set to true, under the board's own domain (its name, version "1", the chain and the board's address). A zero signer never passes.
+- `proveVerdict_signed_accepting`: a successful `proveVerdict` ran on a rule-graded task, and the frame's own `STATICCALL` to address 1, the ECRECOVER precompile, was answered with the board's stored verdict signer for the EIP-712 digest of an accepting verdict: this task, its stored result hash and statement hash, `accepted` set to true, under the board's own domain (its name, version "1", the chain and the board's address). A zero signer never passes. The answer is the one address 1 gives from the world at that node of the frame's run; when address 1 carries no EIP-7702 delegation there, it is the precompile's output (`reply_ecrecover`).
 - `proveVerdict_signed_worker`: the same, and when the task's worker id is an account address, the worker inside the signed verdict is that account.
 - `gradeWithVerdict_signed_accepting` and `gradeWithVerdict_signed_worker`: the same two statements for `gradeWithVerdict`, which proves the verdict and applies the grade in one call.
 - `proveVerdict_requires_signer` and `gradeWithVerdict_requires_signer`: the shorter forms, without the digest.
