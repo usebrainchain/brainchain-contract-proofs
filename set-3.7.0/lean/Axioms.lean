@@ -21,6 +21,7 @@ import Blanc.Lift.BrainChain.V370.Board.Admin
 import Blanc.Lift.BrainChain.V370.Board.VerdictGrade
 import Blanc.Lift.BrainChain.V370.Board.VerdictWorker
 import Blanc.Lift.BrainChain.V370.Board.VerdictRule
+import Blanc.Lift.BrainChain.V370.Board.Premises
 import Blanc.Lift.BrainChain.V370.Staking.Guards
 import Blanc.Lift.BrainChain.V370.Staking.Writes
 
@@ -106,3 +107,17 @@ import Blanc.Lift.BrainChain.V370.Staking.Writes
 #print axioms Blanc.Lift.BrainChain.V370.Staking.slash_requires_slasher
 #print axioms Blanc.Lift.BrainChain.V370.Staking.slashers_writes
 #print axioms Blanc.Lift.BrainChain.V370.Staking.frame_writes
+
+-- The premises are met, the run-free premises they replace are false, and address 1 answers as the
+-- precompile.
+#print axioms Blanc.Lift.BrainChain.V370.Board.taskSlot_witness
+#print axioms Blanc.Lift.BrainChain.V370.Board.recordSlot_witness
+#print axioms Blanc.Lift.BrainChain.V370.Executor.changeSlot_witness
+#print axioms Blanc.Lift.BrainChain.V370.Staking.slasherSlot_witness
+#print axioms Blanc.Lift.BrainChain.V370.Board.replies_witness
+#print axioms Blanc.Lift.BrainChain.V370.Board.frameReplies_of_staticFree
+#print axioms Blanc.Lift.BrainChain.V370.Board.runFree_replies_refuted
+#print axioms Blanc.Lift.BrainChain.V370.Board.free_word
+#print axioms Blanc.Lift.BrainChain.V370.Board.answered_ecrecover
+#print axioms Blanc.Lift.BrainChain.V370.Board.reply_ecrecover
+#print axioms Blanc.Lift.BrainChain.V370.Board.empty_code_undelegated

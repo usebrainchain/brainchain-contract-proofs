@@ -29,7 +29,7 @@ pinned in `set-3.7.0/lean/Claims.lean` of usebrainchain/brainchain-contract-proo
 
 namespace BrainChainKit.Board
 
-open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite Blanc.Lift.BrainChain Blanc.Lift.BrainChain.V370.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite Blanc.Lift.BrainChain Blanc.Lift.BrainChain.V370.Board Blanc.Lift.RunReplies
 
 theorem setPaused_requires_guardian_or_owner {F : Exec.Deriv} {post : Devm}
     (pc : F.pc = 0) (onCode : F.sevm.code = code)
@@ -122,8 +122,7 @@ theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∨
       statusOf (R.devm.getStorVal R.sevm.currentTarget
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call →
@@ -145,7 +144,7 @@ theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
           (ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 12)))
           (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) ∨
       (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
-        AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+        AppealOutcome R N (taskSlot (Sevm.argWord R.sevm 0))
           (mapSlot (Sevm.argWord R.sevm 0) 12))) := sorry
 
 theorem rule_pays_on_ruling {R N : Exec.Deriv}
@@ -153,53 +152,57 @@ theorem rule_pays_on_ruling {R N : Exec.Deriv}
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
-    x = .call → ∃ (d3 d4 : Devm) (pay : B256),
-      (pay = acceptedOf (d3.getStorVal R.sevm.currentTarget
+    x = .call → ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
+      RunNode R N F₃ ∧
+      (pay = acceptedOf (F₃.devm.getStorVal R.sevm.currentTarget
           (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∨ pay = 0 ∨ pay = 1) ∧
+      RunNode R N F₄ ∧
       PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
+        (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
 
 theorem ruleAppeal_pays_on_ruling {R N : Exec.Deriv}
     (pc : R.pc = 0) (onCode : R.sevm.code = code)
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleAppealSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call →
-      (∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
-        (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
-      ∃ (d3 d4 : Devm) (pay : B256),
-        (pay = ruledOf (d3.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
+      (∃ F : Exec.Deriv, RunNode R N F ∧
+        BondOutcome R.sevm F.devm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+          (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
+      ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
+        RunNode R N F₃ ∧
+        (pay = ruledOf (F₃.devm.getStorVal R.sevm.currentTarget
+            (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
           pay = 0 ∨ pay = 1) ∧
+        RunNode R N F₄ ∧
         PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-          (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
+          (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) := sorry
 
 theorem rule_pays_on_ruling_by_log {R N : Exec.Deriv}
     (pc : R.pc = 0) (onCode : R.sevm.code = code)
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
-    x = .call → ∃ (d3 d4 : Devm) (pay : B256) (out1 out2 : Bytes),
-      RulingFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
+    x = .call → ∃ (F₃ F₄ : Exec.Deriv) (pay : B256) (out1 out2 : Bytes),
+      RunNode R N F₃ ∧ RulingFlag R.sevm F₃.devm (Sevm.argWord R.sevm 0) out2 pay ∧
+      RunNode R N F₄ ∧
       PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+        (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
       0xc0 ≤ out2.length ∧ addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
-      (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
-      (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
-        ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
-      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
-        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
+      StaticReply R N decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1 ∧
+      StaticReply R N decisionLogAdr
+        ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2 ∧
+      ∃ (out3 : Bytes) (s : B256), StaticReply R N decisionLogAdr
+        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3 ∧
         logWordAt out3 0 = Sevm.argWord R.sevm 1 := sorry
 
 theorem ruleAppeal_pays_on_ruling_by_log {R N : Exec.Deriv}
@@ -207,35 +210,35 @@ theorem ruleAppeal_pays_on_ruling_by_log {R N : Exec.Deriv}
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleAppealSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call →
       ∃ (out1 out2 : Bytes), 0xc0 ≤ out2.length ∧
         addrMask &&& R.sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
-        (∃ b1, StaticAnswered R.sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
-        (∃ b2, StaticAnswered R.sevm b2 decisionLogAdr
-          ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2) ∧
-        (∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered R.sevm b3 decisionLogAdr
-          ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3) ∧
+        StaticReply R N decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1 ∧
+        StaticReply R N decisionLogAdr
+          ([0x95, 0x07, 0xd3, 0x9a] ++ (Sevm.argWord R.sevm 1).toBytes) out2 ∧
+        (∃ (out3 : Bytes) (s : B256), StaticReply R N decisionLogAdr
+          ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ (Bytes.toB256 [3]).toBytes) out3 ∧
           logWordAt out3 0 = Sevm.argWord R.sevm 1) ∧
-        ((∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
-            (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
-          ∃ (d3 d4 : Devm) (pay : B256),
-            AppealFlag R.sevm d3 (Sevm.argWord R.sevm 0) out2 pay ∧
+        ((∃ F : Exec.Deriv, RunNode R N F ∧
+            BondOutcome R.sevm F.devm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+              (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
+          ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
+            RunNode R N F₃ ∧ AppealFlag R.sevm F₃.devm (Sevm.argWord R.sevm 0) out2 pay ∧
+            RunNode R N F₄ ∧
             PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-              (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) := sorry
+              (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) := sorry
 
 theorem proveVerdict_requires_signer {F : Exec.Deriv} {post : Devm}
     (pc : F.pc = 0) (onCode : F.sevm.code = code)
     (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
     (selector : Sevm.selector F.sevm = proveVerdictSelector)
     (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
-      d'.returnData.length < 2 ^ 200) :
+    (replies : FrameStaticReplies F) :
     statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
-      ∃ (b : Devm) (input out : Bytes), StaticAnswered F.sevm b ecrecoverAdr input out ∧
+      ∃ (H : Exec.Deriv) (input out : Bytes), StaticReply F H ecrecoverAdr input out ∧
         input.length = 128 ∧ (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
         verdictSignerIn F.sevm F.devm ≠ 0 := sorry
 
@@ -244,11 +247,10 @@ theorem gradeWithVerdict_requires_signer {F : Exec.Deriv} {post : Devm}
     (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
     (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
     (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
-      d'.returnData.length < 2 ^ 200)
+    (replies : FrameStaticReplies F)
     (apart : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) :
     statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
-      ∃ (b : Devm) (input out : Bytes), StaticAnswered F.sevm b ecrecoverAdr input out ∧
+      ∃ (H : Exec.Deriv) (input out : Bytes), StaticReply F H ecrecoverAdr input out ∧
         input.length = 128 ∧ (answerWord out).toAdr = verdictSignerIn F.sevm F.devm ∧
         verdictSignerIn F.sevm F.devm ≠ 0 := sorry
 
@@ -273,11 +275,10 @@ theorem proveVerdict_signed_accepting {F : Exec.Deriv} {post : Devm}
     (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
     (selector : Sevm.selector F.sevm = proveVerdictSelector)
     (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
-      d'.returnData.length < 2 ^ 200) :
+    (replies : FrameStaticReplies F) :
     statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
-      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
-        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+      ∃ (H : Exec.Deriv) (input out : Bytes) (worker : Adr),
+        StaticReply F H ecrecoverAdr input out ∧ input.length = 128 ∧
         input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
           (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
           (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
@@ -289,13 +290,12 @@ theorem gradeWithVerdict_signed_accepting {F : Exec.Deriv} {post : Devm}
     (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
     (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
     (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
-      d'.returnData.length < 2 ^ 200)
+    (replies : FrameStaticReplies F)
     (apart4 : recordSlot (Sevm.argWord F.sevm 0) + 4 ≠ 0)
     (apart10 : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) :
     statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
-      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
-        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+      ∃ (H : Exec.Deriv) (input out : Bytes) (worker : Adr),
+        StaticReply F H ecrecoverAdr input out ∧ input.length = 128 ∧
         input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
           (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
           (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
@@ -307,11 +307,10 @@ theorem proveVerdict_signed_worker {F : Exec.Deriv} {post : Devm}
     (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
     (selector : Sevm.selector F.sevm = proveVerdictSelector)
     (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
-      d'.returnData.length < 2 ^ 200) :
+    (replies : FrameStaticReplies F) :
     statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
-      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
-        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+      ∃ (H : Exec.Deriv) (input out : Bytes) (worker : Adr),
+        StaticReply F H ecrecoverAdr input out ∧ input.length = 128 ∧
         input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
           (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
           (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
@@ -326,14 +325,13 @@ theorem gradeWithVerdict_signed_worker {F : Exec.Deriv} {post : Devm}
     (stack : F.devm.stack = []) (memory : F.devm.memory = Mem.empty)
     (selector : Sevm.selector F.sevm = gradeWithVerdictSelector)
     (success : F.exn = .ok post) (fork : CoveredFork F.sevm.benvStat.fork)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run F.sevm d (.exec .staticcall) d' →
-      d'.returnData.length < 2 ^ 200)
+    (replies : FrameStaticReplies F)
     (apart2 : recordSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0)
     (apart4 : recordSlot (Sevm.argWord F.sevm 0) + 4 ≠ 0)
     (apart10 : recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) :
     statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
-      ∃ (b : Devm) (input out : Bytes) (worker : Adr),
-        StaticAnswered F.sevm b ecrecoverAdr input out ∧ input.length = 128 ∧
+      ∃ (H : Exec.Deriv) (input out : Bytes) (worker : Adr),
+        StaticReply F H ecrecoverAdr input out ∧ input.length = 128 ∧
         input.sliceD 0 32 0 = (acceptingVerdictDigest F.sevm (Sevm.argWord F.sevm 0) worker
           (resultHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))
           (statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0))).toBytes ∧
@@ -348,19 +346,20 @@ theorem rule_pays_only_verified {R N : Exec.Deriv}
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (apart10 : recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0)
     (apart11 : recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0)
     (used10 : usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10)
     (used11 : usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 11)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
-    x = .call → ∃ (d3 d4 : Devm) (pay : B256),
-      (pay = acceptedOf (d3.getStorVal R.sevm.currentTarget
+    x = .call → ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
+      RunNode R N F₃ ∧
+      (pay = acceptedOf (F₃.devm.getStorVal R.sevm.currentTarget
           (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∨ pay = 0 ∨ pay = 1) ∧
+      RunNode R N F₄ ∧
       PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-        (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+        (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
       (pay ≠ 0 → statementHashWord R.sevm R.devm (Sevm.argWord R.sevm 0) ≠ 0 →
         verifiedOf (R.devm.getStorVal R.sevm.currentTarget
           (recordSlot (Sevm.argWord R.sevm 0) + 11)) ≠ 0) := sorry
@@ -370,8 +369,7 @@ theorem ruleAppeal_pays_only_verified {R N : Exec.Deriv}
     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
     (selector : Sevm.selector R.sevm = ruleAppealSelector)
     (fork : CoveredFork R.sevm.benvStat.fork)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (apart10 : recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0)
     (apart11 : recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0)
     (used10 : usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10)
@@ -379,13 +377,17 @@ theorem ruleAppeal_pays_only_verified {R N : Exec.Deriv}
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call →
-      (∃ b' : Devm, BondOutcome R.sevm b' N.devm (taskSlot (Sevm.argWord R.sevm 0))
-        (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
-      ∃ (d3 d4 : Devm) (pay : B256),
-        (pay = ruledOf (d3.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
+      (∃ F : Exec.Deriv, RunNode R N F ∧
+        BondOutcome R.sevm F.devm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+          (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
+      ∃ (F₃ F₄ : Exec.Deriv) (pay : B256),
+        RunNode R N F₃ ∧
+        (pay = ruledOf (F₃.devm.getStorVal R.sevm.currentTarget
+            (mapSlot (Sevm.argWord R.sevm 0) 12)) ∨
           pay = 0 ∨ pay = 1) ∧
+        RunNode R N F₄ ∧
         PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0)) pay
-          (d4.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+          (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
         (pay ≠ 0 → statementHashWord R.sevm R.devm (Sevm.argWord R.sevm 0) ≠ 0 →
           verifiedOf (R.devm.getStorVal R.sevm.currentTarget
             (recordSlot (Sevm.argWord R.sevm 0) + 11)) ≠ 0) := sorry
@@ -455,8 +457,7 @@ theorem finalize_pays_graded {R N : Exec.Deriv}
     (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call → PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
@@ -471,8 +472,7 @@ theorem finalize_pays_disputed {R N : Exec.Deriv}
     (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call → PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
@@ -488,8 +488,7 @@ theorem finalize_pays_ruled {R N : Exec.Deriv}
     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8)
     (apart12 : mapSlot (Sevm.argWord R.sevm 0) 12 ≠ 0)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call → PayOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
@@ -516,11 +515,10 @@ theorem finalize_pays_appealed {R N : Exec.Deriv}
     (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
     (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
-    x = .call → AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+    x = .call → AppealOutcome R N (taskSlot (Sevm.argWord R.sevm 0))
       (mapSlot (Sevm.argWord R.sevm 0) 12) := sorry
 
 theorem finalize_no_call_status6 {R N : Exec.Deriv}
@@ -601,10 +599,10 @@ theorem req148F_returned {P : Sevm → Devm → Ninst → Devm → Prop}
         ⟨r.toNat + 0x80, (logWordAt out2 4).toBytes, True⟩] ∧
       96 ≤ q.toNat ∧ q.toNat ≤ p.toNat + 2 ^ 203 ∧ 0xc0 ≤ out2.length ∧ r.toNat < 2 ^ 250 ∧
       addrMask &&& sevm.caller.toB256 = addrMask &&& logWordAt out1 0 ∧
-      (∃ b1, StaticAnswered sevm b1 decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1) ∧
-      (∃ b2, StaticAnswered sevm b2 decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ x3.toBytes) out2) ∧
-      ∃ (out3 : Bytes) (s : B256), (∃ b3, StaticAnswered sevm b3 decisionLogAdr
-        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ x2.toBytes) out3) ∧ logWordAt out3 0 = x3 := sorry
+      StaticStep P sevm decisionLogAdr [0xf9, 0x56, 0xd3, 0xaf] out1 ∧
+      StaticStep P sevm decisionLogAdr ([0x95, 0x07, 0xd3, 0x9a] ++ x3.toBytes) out2 ∧
+      ∃ (out3 : Bytes) (s : B256), StaticStep P sevm decisionLogAdr
+        ([0x53, 0x96, 0xf4, 0xe8] ++ s.toBytes ++ x2.toBytes) out3 ∧ logWordAt out3 0 = x3 := sorry
 
 theorem cert_check : Cert.check code cert = true := sorry
 
