@@ -16,6 +16,11 @@ import Blanc.Lift.BrainChain.Board.AppealPays
 import Blanc.Lift.BrainChain.Board.RulePaysLog
 import Blanc.Lift.BrainChain.Board.AppealLog
 import Blanc.Lift.BrainChain.Board.Premises
+import Blanc.Lift.BrainChain.Board.FinalizeSettled
+import Blanc.Lift.BrainChain.Witness.Lemmas
+import Blanc.Lift.BrainChain.Witness.BoardGuards
+import Blanc.Lift.BrainChain.Witness.Gate
+import Blanc.Lift.BrainChain.Witness.Executor
 
 /-!
 # The exact statements, pinned
@@ -363,6 +368,22 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
     (∃ f, T.f = .next (.exec .call) f) ∧ T.d.state = b.state ∧
       TransferAt T.d (addrMask &&& (kw &&& addrMask)) (addrMask &&& tw) v :=
   safeTransfer_call project reads wf ptr lo hi run hT
+
+-- BrainChain: Board.settle_refund
+example {P : Sevm → Devm → Ninst → Devm → Prop}
+    (project : ∀ {s d i d'}, P s d i d' → Ninst.Run s d i d')
+    {sevm : Sevm} {b : Devm} {M : Mem} {G : Nat} {S : List B256} {T : Conf}
+    (fork : CoveredFork sevm.benvStat.fork) {a0 base id ρ p : B256}
+    {K : List SFunc} {E : List Nat} (hE : ExecFreeSet cert.prog E = true)
+    (hL : ∀ k ∈ [135, 173, 158, 5, 29], k ∈ E)
+    (hK : ∀ s ∈ K, s.execFreeIn E = true)
+    (inv : PtrInv M p) (lo : 96 ≤ p.toNat) (hp : p.toNat < 2 ^ 160)
+    (run : Reach P cert.prog sevm ⟨St b (a0 :: 0 :: base :: id :: ρ :: S) M G, t_2ba4_c107, K⟩ T)
+    (hT : AtExec T) :
+    (∃ f, T.f = .next (.exec .call) f) → ReleaseCall T.d ∨
+      TransferAt T.d tokenWord (addrMask &&& T.d.getStorVal sevm.currentTarget base)
+        (mask128 &&& b.getStorVal sevm.currentTarget (base + Bytes.toB256 [1])) :=
+  settle_refund project fork hE hL hK inv lo hp run hT
 
 -- BrainChain: Board.mask128
 example : mask128 = Bytes.toB256 [1] <<< (Bytes.toB256 [128]).toNat - Bytes.toB256 [1] := rfl
@@ -863,14 +884,8 @@ example {R N : Exec.Deriv}
               (F₄.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) :=
   ruleAppeal_pays_on_ruling_by_log pc onCode stack memory selector fork replies chain external
 
-/-! The premises are met, and the run-free premises they replace are false
-(`Blanc.Lift.BrainChain.Board.Premises`). -/
-
--- BrainChain: Board.taskSlot_witness
-example : taskSlot 1 + 1 ≠ 0 ∧ mapSlot 1 11 ≠ 0 := taskSlot_witness
-
--- BrainChain: Board.replies_witness
-example (R : Exec.Deriv) : CallReplies R R := replies_witness R
+/-! The run-free reply bound the payment theorems used to assume is false for any frame that can
+still call (`Blanc.Lift.BrainChain.Board.Premises`). -/
 
 -- BrainChain: Board.runFree_replies_refuted
 example {R : Exec.Deriv} (fork : CoveredFork R.sevm.benvStat.fork) (depth : R.sevm.depth ≠ 0) :
@@ -879,19 +894,796 @@ example {R : Exec.Deriv} (fork : CoveredFork R.sevm.benvStat.fork) (depth : R.se
       d'.returnData.length < 2 ^ 200) :=
   runFree_replies_refuted fork depth
 
--- BrainChain: Board.free_word
-example {P : B256 → Prop} (t : Adr) (k : B256) (h : ∃ v, P v) :
-    ∃ d : Devm, P (d.getStorVal t k) :=
-  free_word t k h
+/-! Finalizing a paid or refunded task never reaches an external instruction. The pinned
+`finalize_no_call_status6` and `finalize_no_call_status7` take as a premise that their frame
+reaches one, which no such frame does, so they say nothing; these two state what holds. -/
+
+-- BrainChain: Board.finalize_never_calls_status6
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = finalizeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6)
+    (chain : Exec.Deriv.ParentPrefix R N) :
+    ∀ x, ¬ Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_never_calls_status6 pc onCode stack memory selector fork apart hstatus chain
+
+-- BrainChain: Board.finalize_never_calls_status7
+example {R N : Exec.Deriv}
+    (pc : R.pc = 0) (onCode : R.sevm.code = code)
+    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+    (selector : Sevm.selector R.sevm = finalizeSelector)
+    (fork : CoveredFork R.sevm.benvStat.fork)
+    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
+    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7)
+    (chain : Exec.Deriv.ParentPrefix R N) :
+    ∀ x, ¬ Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_never_calls_status7 pc onCode stack memory selector fork apart hstatus chain
 
 end Blanc.Lift.BrainChain.Board
 
-/-! DecisionExecutor's slot premise is met. -/
+/-! Witnesses (`Blanc.Lift.BrainChain.Witness`). For each theorem above, `_satisfiable` states
+that all its premises hold at once and `_exercised` that they hold in the case the theorem is
+about, both in runs of the deployed bytes: the frame enters the contract's code from a world that
+holds the contracts it calls, and every step is Jaune's. -/
 
-namespace Blanc.Lift.BrainChain.Executor
+namespace Blanc.Lift.BrainChain.Witness
 open Jaune Blanc Blanc.Lift
 
--- BrainChain: Executor.changeSlot_witness
-example : changeSlot 1 + 2 ≠ 0 := changeSlot_witness
+-- BrainChain: Witness.ShortRun
+example (sevm : Sevm) (d : Devm) (n : Ninst) (d' : Devm) :
+    ShortRun sevm d n d' ↔ Ninst.Run sevm d n d' ∧ d'.returnData.length < 2 ^ 200 := Iff.rfl
 
-end Blanc.Lift.BrainChain.Executor
+end Blanc.Lift.BrainChain.Witness
+
+namespace Blanc.Lift.BrainChain.Witness.Board
+open Jaune Blanc Blanc.Lift
+
+-- BrainChain: Witness.Board.poster
+example : poster = 0x000000000000000000000000000000000000a11c := rfl
+
+-- BrainChain: Witness.Board.payee
+example : payee = 0x000000000000000000000000000000000000b0b0 := rfl
+
+-- BrainChain: Witness.Board.appellant
+example : appellant = 0x000000000000000000000000000000000000a99e := rfl
+
+end Blanc.Lift.BrainChain.Witness.Board
+
+namespace Blanc.Lift.BrainChain.Witness.Executor
+open Jaune Blanc Blanc.Lift
+
+-- BrainChain: Witness.Executor.keeper
+example : keeper = 0x000000000000000000000000000000000000c0de := rfl
+
+end Blanc.Lift.BrainChain.Witness.Executor
+
+
+namespace Blanc.Lift.BrainChain.Witness.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.Board
+open Blanc.Lift.BrainChain.Witness Blanc.Lift.RunReplies
+
+-- BrainChain: Witness.Board.finalize_pays_graded_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
+      TransferAt N.devm tokenWord payee.toB256 1000 :=
+  finalize_pays_graded_exercised
+
+-- BrainChain: Witness.Board.finalize_pays_graded_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_pays_graded_satisfiable
+
+-- BrainChain: Witness.Board.finalize_pays_disputed_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
+      TransferAt N.devm tokenWord payee.toB256 1000 :=
+  finalize_pays_disputed_exercised
+
+-- BrainChain: Witness.Board.finalize_pays_disputed_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_pays_disputed_satisfiable
+
+-- BrainChain: Witness.Board.finalize_pays_ruled_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∧
+        mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)) = 1 ∧
+      TransferAt N.devm tokenWord payee.toB256 1000 :=
+  finalize_pays_ruled_exercised
+
+-- BrainChain: Witness.Board.finalize_pays_ruled_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∧
+        mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_pays_ruled_satisfiable
+
+-- BrainChain: Witness.Board.finalize_pays_appealed_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)) = 1 ∧
+      TransferAt N.devm tokenWord payee.toB256 1000 :=
+  finalize_pays_appealed_exercised
+
+-- BrainChain: Witness.Board.finalize_pays_appealed_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_pays_appealed_satisfiable
+
+-- BrainChain: Witness.Board.finalize_refunds_poster_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        (statusOf (R.devm.getStorVal R.sevm.currentTarget
+            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
+          statusOf (R.devm.getStorVal R.sevm.currentTarget
+            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
+          statusOf (R.devm.getStorVal R.sevm.currentTarget
+            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3) ∧
+        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      TransferAt N.devm tokenWord poster.toB256 1000 :=
+  finalize_refunds_poster_exercised
+
+-- BrainChain: Witness.Board.finalize_refunds_poster_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        (statusOf (R.devm.getStorVal R.sevm.currentTarget
+            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
+          statusOf (R.devm.getStorVal R.sevm.currentTarget
+            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
+          statusOf (R.devm.getStorVal R.sevm.currentTarget
+            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3) ∧
+        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_refunds_poster_satisfiable
+
+-- BrainChain: Witness.Board.finalize_pays_on_acceptance_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧ mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0 ∧
+        AnyStatus (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∧
+      acceptedOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
+      TransferAt N.devm tokenWord payee.toB256 1000 :=
+  finalize_pays_on_acceptance_exercised
+
+-- BrainChain: Witness.Board.finalize_pays_on_acceptance_refund_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧ mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0 ∧
+        AnyStatus (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
+      TransferAt N.devm tokenWord poster.toB256 1000 :=
+  finalize_pays_on_acceptance_refund_exercised
+
+-- BrainChain: Witness.Board.finalize_pays_on_acceptance_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧ mapSlot (Sevm.argWord R.sevm 0) 11 ≠ 0 ∧
+        AnyStatus (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  finalize_pays_on_acceptance_satisfiable
+
+-- BrainChain: Witness.Board.finalize_never_calls_status6_exercised
+example :
+    ∃ R : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6) ∧
+      ∃ err, R.exn = .error err :=
+  finalize_never_calls_status6_exercised
+
+-- BrainChain: Witness.Board.finalize_never_calls_status7_exercised
+example :
+    ∃ R : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7) ∧
+      ∃ err, R.exn = .error err :=
+  finalize_never_calls_status7_exercised
+
+-- BrainChain: Witness.Board.finalize_never_calls_status6_satisfiable
+example :
+    ∃ R N : Exec.Deriv,
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6 ∧
+        Exec.Deriv.ParentPrefix R N :=
+  finalize_never_calls_status6_satisfiable
+
+-- BrainChain: Witness.Board.finalize_never_calls_status7_satisfiable
+example :
+    ∃ R N : Exec.Deriv,
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
+        statusOf (R.devm.getStorVal R.sevm.currentTarget
+          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7 ∧
+        Exec.Deriv.ParentPrefix R N :=
+  finalize_never_calls_status7_satisfiable
+
+end Blanc.Lift.BrainChain.Witness.Board
+
+
+namespace Blanc.Lift.BrainChain.Witness.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.Board
+open Blanc.Lift.BrainChain.Witness Blanc.Lift.RunReplies
+
+-- BrainChain: Witness.Board.rule_pays_on_ruling_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = ruleSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∧
+      TransferAt N.devm tokenWord payee.toB256 1000 :=
+  rule_pays_on_ruling_exercised
+
+-- BrainChain: Witness.Board.rule_pays_on_ruling_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = ruleSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  rule_pays_on_ruling_satisfiable
+
+-- BrainChain: Witness.Board.ruleAppeal_pays_on_ruling_exercised
+example :
+    ∃ R N : Exec.Deriv,
+      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = ruleAppealSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
+      statusOf (R.devm.getStorVal R.sevm.currentTarget
+        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
+      TransferAt N.devm tokenWord payee.toB256 1000 :=
+  ruleAppeal_pays_on_ruling_exercised
+
+-- BrainChain: Witness.Board.ruleAppeal_pays_on_ruling_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = ruleAppealSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  ruleAppeal_pays_on_ruling_satisfiable
+
+end Blanc.Lift.BrainChain.Witness.Board
+
+
+namespace Blanc.Lift.BrainChain.Witness.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.Board
+open Blanc.Lift.BrainChain.Witness
+
+-- BrainChain: Witness.Board.setPaused_requires_guardian_or_owner_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = guardianIn F.sevm F.devm ∧ F.sevm.caller ≠ ownerIn F.sevm F.devm :=
+  setPaused_requires_guardian_or_owner_exercised
+
+-- BrainChain: Witness.Board.setPaused_requires_guardian_or_owner_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  setPaused_requires_guardian_or_owner_satisfiable
+
+-- BrainChain: Witness.Board.setPaused_by_stranger_reverts
+example :
+    ∃ F : Exec.Deriv,
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller ≠ guardianIn F.sevm F.devm ∧ F.sevm.caller ≠ ownerIn F.sevm F.devm ∧
+      ∃ e, F.exn = .error e :=
+  setPaused_by_stranger_reverts
+
+-- BrainChain: Witness.Board.setGuardian_requires_owner_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = ownerIn F.sevm F.devm :=
+  setGuardian_requires_owner_exercised
+
+-- BrainChain: Witness.Board.setGuardian_requires_owner_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  setGuardian_requires_owner_satisfiable
+
+-- BrainChain: Witness.Board.setOwner_requires_owner_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setOwnerSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = ownerIn F.sevm F.devm :=
+  setOwner_requires_owner_exercised
+
+-- BrainChain: Witness.Board.setOwner_requires_owner_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setOwnerSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  setOwner_requires_owner_satisfiable
+
+-- BrainChain: Witness.Board.pausedWord_writes_exercised
+example :
+    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
+      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
+        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
+        write.key = 5) ∧
+      Sevm.selector root.sevm = setPausedSelector :=
+  pausedWord_writes_exercised
+
+-- BrainChain: Witness.Board.pausedWord_writes_satisfiable
+example :
+    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
+      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
+        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
+        write.key = 5 :=
+  pausedWord_writes_satisfiable
+
+end Blanc.Lift.BrainChain.Witness.Board
+
+
+namespace Blanc.Lift.BrainChain.Witness.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.Board
+open Blanc.Lift.BrainChain.Witness
+
+-- BrainChain: Witness.Board.safeTransfer_call_exercised
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (I : Bytes) (G : Nat) (v tw kw ρ p : B256)
+      (S : List B256) (T : Conf),
+      (Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧ 96 ≤ p.toNat ∧
+        p.toNat + 0x200 < 2 ^ 256 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_36ee_c134, []⟩ T ∧
+        AtExec T) ∧
+      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord payee.toB256 1000 :=
+  safeTransfer_call_exercised
+
+-- BrainChain: Witness.Board.safeTransfer_call_satisfiable
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (I : Bytes) (G : Nat) (v tw kw ρ p : B256)
+      (S : List B256) (T : Conf),
+      Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧ 96 ≤ p.toNat ∧
+        p.toNat + 0x200 < 2 ^ 256 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_36ee_c134, []⟩ T ∧
+        AtExec T :=
+  safeTransfer_call_satisfiable
+
+-- BrainChain: Witness.Board.safeTransfer_returned_exercised
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (I : Bytes) (G : Nat) (v tw kw ρ p : B256)
+      (S : List B256) (D : Devm),
+      CoveredFork sevm.benvStat.fork ∧
+      (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
+      Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧ 96 ≤ p.toNat ∧
+      p.toNat + 2 ^ 201 + 0x200 < 2 ^ 256 ∧
+      SFunc.RunP ShortRun cert.prog sevm (St b (v :: tw :: kw :: ρ :: S) M G) t_36ee_c134
+        (.returned D) :=
+  safeTransfer_returned_exercised
+
+-- BrainChain: Witness.Board.settle_pay_exercised
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 pay base id ρ p : B256) (S : List B256)
+      (K : List SFunc) (E : List Nat) (T : Conf),
+      (CoveredFork sevm.benvStat.fork ∧
+        (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
+        (∀ {d d' : Devm}, ShortRun sevm d (.exec .staticcall) d' →
+          d'.returnData.length < 2 ^ 200) ∧
+        ExecFreeSet cert.prog E = true ∧ (∀ k ∈ [173, 158, 5, 29, 132, 133, 136, 50], k ∈ E) ∧
+        (∀ s ∈ K, s.execFreeIn E = true) ∧ PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
+        pay ≠ 0 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2ba4_c107, K⟩
+          T ∧
+        AtExec T) ∧
+      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord payee.toB256 1000 :=
+  settle_pay_exercised
+
+-- BrainChain: Witness.Board.settle_pay_satisfiable
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 pay base id ρ p : B256) (S : List B256)
+      (K : List SFunc) (E : List Nat) (T : Conf),
+      CoveredFork sevm.benvStat.fork ∧
+        (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
+        (∀ {d d' : Devm}, ShortRun sevm d (.exec .staticcall) d' →
+          d'.returnData.length < 2 ^ 200) ∧
+        ExecFreeSet cert.prog E = true ∧ (∀ k ∈ [173, 158, 5, 29, 132, 133, 136, 50], k ∈ E) ∧
+        (∀ s ∈ K, s.execFreeIn E = true) ∧ PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
+        pay ≠ 0 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2ba4_c107, K⟩
+          T ∧
+        AtExec T :=
+  settle_pay_satisfiable
+
+-- BrainChain: Witness.Board.settle_refund_exercised
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 base id ρ p : B256) (S : List B256)
+      (K : List SFunc) (E : List Nat) (T : Conf),
+      (CoveredFork sevm.benvStat.fork ∧ ExecFreeSet cert.prog E = true ∧
+        (∀ k ∈ [135, 173, 158, 5, 29], k ∈ E) ∧ (∀ s ∈ K, s.execFreeIn E = true) ∧
+        PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (a0 :: 0 :: base :: id :: ρ :: S) M G, t_2ba4_c107, K⟩ T ∧
+        AtExec T) ∧
+      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord poster.toB256 1000 :=
+  settle_refund_exercised
+
+-- BrainChain: Witness.Board.settle_refund_satisfiable
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 base id ρ p : B256) (S : List B256)
+      (K : List SFunc) (E : List Nat) (T : Conf),
+      CoveredFork sevm.benvStat.fork ∧ ExecFreeSet cert.prog E = true ∧
+        (∀ k ∈ [135, 173, 158, 5, 29], k ∈ E) ∧ (∀ s ∈ K, s.execFreeIn E = true) ∧
+        PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (a0 :: 0 :: base :: id :: ρ :: S) M G, t_2ba4_c107, K⟩ T ∧
+        AtExec T :=
+  settle_refund_satisfiable
+
+-- BrainChain: Witness.Board.bond114_call_exercised
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (T : Conf) (a base id ρ q : B256),
+      (CoveredFork sevm.benvStat.fork ∧ PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 0x200 < 2 ^ 256 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (0 :: a :: base :: id :: ρ :: S) M G, t_2f85_c114, []⟩
+          T ∧
+        AtExec T) ∧
+      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord appellant.toB256 100 :=
+  bond114_call_exercised
+
+-- BrainChain: Witness.Board.bond114_call_satisfiable
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (T : Conf) (a base id ρ q : B256),
+      CoveredFork sevm.benvStat.fork ∧ PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 0x200 < 2 ^ 256 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (0 :: a :: base :: id :: ρ :: S) M G, t_2f85_c114, []⟩
+          T ∧
+        AtExec T :=
+  bond114_call_satisfiable
+
+-- BrainChain: Witness.Board.bond114_gen_call_satisfiable
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (T : Conf)
+      (x a base id ρ q : B256),
+      CoveredFork sevm.benvStat.fork ∧ PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 0x200 < 2 ^ 256 ∧
+        Reach ShortRun cert.prog sevm ⟨St b (x :: a :: base :: id :: ρ :: S) M G, t_2f85_c114, []⟩
+          T ∧
+        AtExec T :=
+  bond114_gen_call_satisfiable
+
+-- BrainChain: Witness.Board.bond114_gen_returned_exercised
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (x a base id ρ q : B256)
+      (D : Devm),
+      CoveredFork sevm.benvStat.fork ∧
+      (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
+      PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 2 ^ 201 + 0x200 < 2 ^ 256 ∧
+      SFunc.RunP ShortRun cert.prog sevm (St b (x :: a :: base :: id :: ρ :: S) M G) t_2f85_c114
+        (.returned D) :=
+  bond114_gen_returned_exercised
+
+-- BrainChain: Witness.Board.req148_inside_exercised
+example :
+    ∃ (sevm : Sevm) (d : Devm) (T : Conf),
+      (Reach ShortRun cert.prog sevm ⟨d, t_307c_c148, []⟩ T ∧ AtExec T) ∧
+        ∃ f, T.f = .next (.exec .staticcall) f :=
+  req148_inside_exercised
+
+-- BrainChain: Witness.Board.req148_inside_satisfiable
+example :
+    ∃ (sevm : Sevm) (d : Devm) (T : Conf),
+      Reach ShortRun cert.prog sevm ⟨d, t_307c_c148, []⟩ T ∧ AtExec T :=
+  req148_inside_satisfiable
+
+-- BrainChain: Witness.Board.req148_returned_exercised
+example :
+    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (D : Devm)
+      (x0 x1 x2 x3 ρ p : B256),
+      CoveredFork sevm.benvStat.fork ∧
+      (∀ {d d' : Devm}, ShortRun sevm d (.exec .staticcall) d' →
+        d'.returnData.length < 2 ^ 200) ∧
+      PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 239 ∧
+      SFunc.RunP ShortRun cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_307c_c148
+        (.returned D) :=
+  req148_returned_exercised
+
+end Blanc.Lift.BrainChain.Witness.Board
+
+
+namespace Blanc.Lift.BrainChain.Witness.Gate
+open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.Gate
+open Blanc.Lift.BrainChain.Witness
+
+-- BrainChain: Witness.Gate.setPaused_requires_safe_or_watcher_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller ≠ safe ∧ Sevm.argWord F.sevm 0 ≠ 0 ∧ F.sevm.caller = watcherIn F.sevm F.devm :=
+  setPaused_requires_safe_or_watcher_exercised
+
+-- BrainChain: Witness.Gate.setPaused_requires_safe_or_watcher_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  setPaused_requires_safe_or_watcher_satisfiable
+
+-- BrainChain: Witness.Gate.unpause_requires_safe_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ Sevm.argWord F.sevm 0 = 0 ∧
+        F.exn = .ok post ∧ CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = safe :=
+  unpause_requires_safe_exercised
+
+-- BrainChain: Witness.Gate.unpause_requires_safe_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ Sevm.argWord F.sevm 0 = 0 ∧
+        F.exn = .ok post ∧ CoveredFork F.sevm.benvStat.fork :=
+  unpause_requires_safe_satisfiable
+
+-- BrainChain: Witness.Gate.unpause_by_watcher_reverts
+example :
+    ∃ F : Exec.Deriv,
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setPausedSelector ∧ Sevm.argWord F.sevm 0 = 0 ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = watcherIn F.sevm F.devm ∧ F.sevm.caller ≠ safe ∧ ∃ e, F.exn = .error e :=
+  unpause_by_watcher_reverts
+
+-- BrainChain: Witness.Gate.veto_requires_safe_or_watcher_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller ≠ safe ∧ F.sevm.caller = watcherIn F.sevm F.devm :=
+  veto_requires_safe_or_watcher_exercised
+
+-- BrainChain: Witness.Gate.veto_requires_safe_or_watcher_safe_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = safe :=
+  veto_requires_safe_or_watcher_safe_exercised
+
+-- BrainChain: Witness.Gate.veto_requires_safe_or_watcher_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  veto_requires_safe_or_watcher_satisfiable
+
+-- BrainChain: Witness.Gate.setWatcher_requires_safe_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setWatcherSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = safe :=
+  setWatcher_requires_safe_exercised
+
+-- BrainChain: Witness.Gate.setWatcher_requires_safe_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setWatcherSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  setWatcher_requires_safe_satisfiable
+
+-- BrainChain: Witness.Gate.storage_writes_exercised
+example :
+    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
+      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
+        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write) ∧
+      write.key = 0 ∧ write.value = 0x55 ∧ root.sevm.caller = safe :=
+  storage_writes_exercised
+
+-- BrainChain: Witness.Gate.storage_writes_satisfiable
+example :
+    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
+      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
+        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write :=
+  storage_writes_satisfiable
+
+end Blanc.Lift.BrainChain.Witness.Gate
+
+
+namespace Blanc.Lift.BrainChain.Witness.Executor
+open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.Executor
+open Blanc.Lift.BrainChain.Witness
+
+-- BrainChain: Witness.Executor.veto_requires_guardian_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = guardianIn F.sevm F.devm :=
+  veto_requires_guardian_exercised
+
+-- BrainChain: Witness.Executor.veto_requires_guardian_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  veto_requires_guardian_satisfiable
+
+-- BrainChain: Witness.Executor.clearVeto_requires_admin_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = clearVetoSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = keeper ∧ F.sevm.caller ≠ guardianIn F.sevm F.devm :=
+  clearVeto_requires_admin_exercised
+
+-- BrainChain: Witness.Executor.clearVeto_requires_admin_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = clearVetoSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  clearVeto_requires_admin_satisfiable
+
+-- BrainChain: Witness.Executor.setGuardian_requires_admin_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork) ∧
+      F.sevm.caller = keeper ∧ F.sevm.caller ≠ guardianIn F.sevm F.devm :=
+  setGuardian_requires_admin_exercised
+
+-- BrainChain: Witness.Executor.setGuardian_requires_admin_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork :=
+  setGuardian_requires_admin_satisfiable
+
+-- BrainChain: Witness.Executor.execute_requires_open_change_exercised
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = executeSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork ∧ changeSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0 :=
+  execute_requires_open_change_exercised
+
+-- BrainChain: Witness.Executor.execute_requires_open_change_satisfiable
+example :
+    ∃ (F : Exec.Deriv) (post : Devm),
+      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
+        Sevm.selector F.sevm = executeSelector ∧ F.exn = .ok post ∧
+        CoveredFork F.sevm.benvStat.fork ∧ changeSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0 :=
+  execute_requires_open_change_satisfiable
+
+-- BrainChain: Witness.Executor.execute_marks_before_call_exercised
+example :
+    ∃ (R N : Exec.Deriv),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = executeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0 ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec .call) :=
+  execute_marks_before_call_exercised
+
+-- BrainChain: Witness.Executor.execute_marks_before_call_satisfiable
+example :
+    ∃ (R N : Exec.Deriv) (x : Xinst),
+      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
+        Sevm.selector R.sevm = executeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
+        changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0 ∧ Exec.Deriv.ParentPrefix R N ∧
+        Ninst.At N.sevm.code N.pc (.exec x) :=
+  execute_marks_before_call_satisfiable
+
+end Blanc.Lift.BrainChain.Witness.Executor

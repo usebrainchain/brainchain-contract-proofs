@@ -1,0 +1,3530 @@
+From 0424a0c62d0aa7b401162e910b9f7a0f25b087f7 Mon Sep 17 00:00:00 2001
+From: brainchaindev <hello@usebrainchain.com>
+Date: Wed, 23 Dec 2026 12:00:00 +0000
+Subject: [PATCH 27/27] brainchain: set 3.7.0 theorems' premises hold at once
+ in runs of the deployed code
+
+---
+ .../V370/Board/FinalizeSettled.lean           |  63 ++-
+ Blanc/Lift/BrainChain/Witness/Kit.lean        |  71 +++
+ Blanc/Lift/BrainChain/Witness/Static.lean     |  65 +++
+ .../BrainChain/Witness/V370/Executor.lean     | 274 ++++++++++
+ .../BrainChain/Witness/V370/Finalize.lean     | 472 ++++++++++++++++
+ Blanc/Lift/BrainChain/Witness/V370/Gate.lean  | 327 ++++++++++++
+ .../Lift/BrainChain/Witness/V370/Guards.lean  | 291 ++++++++++
+ .../Lift/BrainChain/Witness/V370/Lemmas.lean  | 505 ++++++++++++++++++
+ Blanc/Lift/BrainChain/Witness/V370/Log.lean   | 225 ++++++++
+ Blanc/Lift/BrainChain/Witness/V370/Rule.lean  | 281 ++++++++++
+ .../Lift/BrainChain/Witness/V370/Staking.lean | 340 ++++++++++++
+ .../Lift/BrainChain/Witness/V370/Verdict.lean | 215 ++++++++
+ Blanc/Lift/BrainChain/Witness/V370/World.lean | 225 ++++++++
+ 13 files changed, 3350 insertions(+), 4 deletions(-)
+ create mode 100644 Blanc/Lift/BrainChain/Witness/Static.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Executor.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Finalize.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Gate.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Guards.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Lemmas.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Log.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Rule.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Staking.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/Verdict.lean
+ create mode 100644 Blanc/Lift/BrainChain/Witness/V370/World.lean
+
+diff --git a/Blanc/Lift/BrainChain/V370/Board/FinalizeSettled.lean b/Blanc/Lift/BrainChain/V370/Board/FinalizeSettled.lean
+index 526ff53..f1c112d 100644
+--- a/Blanc/Lift/BrainChain/V370/Board/FinalizeSettled.lean
++++ b/Blanc/Lift/BrainChain/V370/Board/FinalizeSettled.lean
+@@ -6,7 +6,7 @@ open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain
+ 
+ set_option maxRecDepth 100000 in
+ set_option maxHeartbeats 1500000 in
+-theorem finalize_no_call_status6 {R N : Exec.Deriv}
++theorem finalize_status6_no_exec {R N : Exec.Deriv}
+     (pc : R.pc = 0) (onCode : R.sevm.code = code)
+     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+     (selector : Sevm.selector R.sevm = finalizeSelector)
+@@ -16,7 +16,7 @@ theorem finalize_no_call_status6 {R N : Exec.Deriv}
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+-    x = .call → False := by
++    False := by
+   have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
+     unfold Sevm.argWord
+     congr 1
+@@ -274,7 +274,7 @@ theorem finalize_no_call_status6 {R N : Exec.Deriv}
+ 
+ set_option maxRecDepth 100000 in
+ set_option maxHeartbeats 1500000 in
+-theorem finalize_no_call_status7 {R N : Exec.Deriv}
++theorem finalize_status7_no_exec {R N : Exec.Deriv}
+     (pc : R.pc = 0) (onCode : R.sevm.code = code)
+     (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
+     (selector : Sevm.selector R.sevm = finalizeSelector)
+@@ -284,7 +284,7 @@ theorem finalize_no_call_status7 {R N : Exec.Deriv}
+         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7)
+     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
+     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
+-    x = .call → False := by
++    False := by
+   have arg : Sevm.argWord R.sevm 0 = Sevm.dataWord R.sevm (Bytes.toB256 [0x04]) := by
+     unfold Sevm.argWord
+     congr 1
+@@ -540,4 +540,59 @@ theorem finalize_no_call_status7 {R N : Exec.Deriv}
+     exact (Reach.false_of_execFree (E := []) (by decide) run hT (by decide)
+       (by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true])).elim
+ 
++theorem finalize_no_call_status6 {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = finalizeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
++    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call → False := fun _ =>
++  finalize_status6_no_exec pc onCode stack memory selector fork apart hstatus chain external
++
++/-- **A `finalize` on a paid task reaches no external instruction.**  No node on the frame's own
++path is a `CALL`, `STATICCALL` or any other external instruction. -/
++theorem finalize_never_calls_status6 {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = finalizeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
++    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6)
++    (chain : Exec.Deriv.ParentPrefix R N) :
++    ∀ x, ¬ Ninst.At N.sevm.code N.pc (.exec x) := fun _ external =>
++  finalize_status6_no_exec pc onCode stack memory selector fork apart hstatus chain external
++
++theorem finalize_no_call_status7 {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = finalizeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
++    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7)
++    (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
++    (external : Ninst.At N.sevm.code N.pc (.exec x)) :
++    x = .call → False := fun _ =>
++  finalize_status7_no_exec pc onCode stack memory selector fork apart hstatus chain external
++
++/-- **A `finalize` on a refunded task reaches no external instruction.**  No node on the frame's own
++path is a `CALL`, `STATICCALL` or any other external instruction. -/
++theorem finalize_never_calls_status7 {R N : Exec.Deriv}
++    (pc : R.pc = 0) (onCode : R.sevm.code = code)
++    (stack : R.devm.stack = []) (memory : R.devm.memory = Mem.empty)
++    (selector : Sevm.selector R.sevm = finalizeSelector)
++    (fork : CoveredFork R.sevm.benvStat.fork)
++    (apart : taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0)
++    (hstatus : statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7)
++    (chain : Exec.Deriv.ParentPrefix R N) :
++    ∀ x, ¬ Ninst.At N.sevm.code N.pc (.exec x) := fun _ external =>
++  finalize_status7_no_exec pc onCode stack memory selector fork apart hstatus chain external
++
++
+ end Blanc.Lift.BrainChain.V370.Board
+diff --git a/Blanc/Lift/BrainChain/Witness/Kit.lean b/Blanc/Lift/BrainChain/Witness/Kit.lean
+index 75f19f2..9636300 100644
+--- a/Blanc/Lift/BrainChain/Witness/Kit.lean
++++ b/Blanc/Lift/BrainChain/Witness/Kit.lean
+@@ -1,4 +1,5 @@
+ import Blanc.Lift.NodeWalkFrames
++import Blanc.Lift.NodeWalkPrecomp
+ import Blanc.Lift.KernelBatch
+ import Blanc.Lift.RunReplies
+ 
+@@ -248,6 +249,7 @@ inductive Seg
+   | walk (n : Nat)
+   | call (ch : Child)
+   | xsize
++  | pre
+ 
+ def okAny : Nat → Bool := fun _ => true
+ 
+@@ -343,6 +345,60 @@ def callChild {code : ByteArray} {d : Nat} (T : CodeTries code d) (sevm : Sevm)
+   | none => none
+   | some cp => childAfter ch c cp
+ 
++/-- A `STATICCALL` into a precompile: its entry answers at once with a machine that has no error,
++and the parent resumes with a short reply. -/
++def preAfter {code : ByteArray} {d : Nat} (T : CodeTries code d) (sevm : Sevm) (c : PCfg) :
++    Option PCfg :=
++  match decodeT d T.bytes c.pc with
++  | some (.next (.exec .staticcall)) =>
++    match scallPrep sevm c.devm c.adrs c.acs with
++    | some cp =>
++      match frameEnterS cp.f c.acs with
++      | .done (.ok child) =>
++        if child.error.isSome = false then
++          match resumeCallB cp.p cp.oi cp.os (.ok child) with
++          | some d' =>
++            if d'.returnData.length < 2 ^ 200 then
++              some ⟨c.pc + 1, d', c.keys, cp.adrs, c.stor, acsTransfer cp.f.inner c.acs⟩
++            else none
++          | none => none
++        else none
++      | _ => none
++    | none => none
++  | _ => none
++
++theorem preAfter_sound {code : ByteArray} {d : Nat} {T : CodeTries code d} {sevm : Sevm}
++    (hcode : sevm.code = code) {c c' : PCfg} (hag : PAgree c) (h : preAfter T sevm c = some c') :
++    PAgree c' ∧ ∀ x, NodeAt sevm c x → ∃ x', ParentStep x' x ∧ NodeAt sevm c' x' ∧
++      x'.exn = x.exn ∧ ShortAt x := by
++  unfold preAfter at h
++  split at h
++  · rename_i hdec
++    split at h
++    · rename_i cp hp
++      split at h
++      · rename_i child he
++        split at h
++        · rename_i hce
++          split at h
++          · rename_i d' hr
++            split at h
++            · rename_i hlen
++              cases h
++              have hat : Ninst.At sevm.code c.pc (.exec .staticcall) := by
++                rw [hcode]; exact decodeT_sound T hdec
++              obtain ⟨R, hR⟩ := root_node sevm c
++              obtain ⟨-, -, -, -, -, hag'⟩ := staticcall_done_node hR hag hat hp he hce hr
++              refine ⟨hag', fun x hx => ?_⟩
++              obtain ⟨x', e1, hx', hex, -, -⟩ := staticcall_done_node hx hag hat hp he hce hr
++              exact ⟨x', e1, hx', hex, shortAt_of_step e1 (by rw [hx'.2.2]; exact hlen)⟩
++            · cases h
++          · cases h
++        · cases h
++      all_goals cases h
++    · cases h
++  · cases h
++
+ def runSegs {code : ByteArray} {d : Nat} (T : CodeTries code d) (sevm : Sevm) :
+     List Seg → PCfg → Option PCfg
+   | [], c => some c
+@@ -361,6 +417,10 @@ def runSegs {code : ByteArray} {d : Nat} (T : CodeTries code d) (sevm : Sevm) :
+       | some c1 => runSegs T sevm ps c1
+       | none => none
+     | _ => none
++  | .pre :: ps, c =>
++    match preAfter T sevm c with
++    | some c1 => runSegs T sevm ps c1
++    | none => none
+ 
+ theorem prepAt_facts {code : ByteArray} {d : Nat} {T : CodeTries code d} {sevm : Sevm}
+     (hcode : sevm.code = code) {c : PCfg} {cp : CallPrep} (hag : PAgree c)
+@@ -460,6 +520,17 @@ theorem runSegs_sound {code : ByteArray} {d : Nat} {T : CodeTries code d} {sevm
+         exact ⟨x', hx', .step e1 hp', hex'.trans hex1, interval_step e1 hsx hbet'⟩
+       · cases h
+     · cases h
++  | .pre :: ps, c, c', h, hag => by
++    simp only [runSegs] at h
++    split at h
++    · rename_i c1 hc
++      obtain ⟨hag1, hpre⟩ := preAfter_sound hcode hag hc
++      obtain ⟨hag', ih⟩ := runSegs_sound hcode ps c1 c' h hag1
++      refine ⟨hag', fun x hx => ?_⟩
++      obtain ⟨x1, e1, hx1, hex1, hsx⟩ := hpre x hx
++      obtain ⟨x', hx', hp', hex', hbet'⟩ := ih x1 hx1
++      exact ⟨x', hx', .step e1 hp', hex'.trans hex1, interval_step e1 hsx hbet'⟩
++    · cases h
+ 
+ /-- **A frame's run from a concrete configuration.**  A derivation exists at the start, and the
+ segments place a node of its chain at the end, with the reply premise holding up to it. -/
+diff --git a/Blanc/Lift/BrainChain/Witness/Static.lean b/Blanc/Lift/BrainChain/Witness/Static.lean
+new file mode 100644
+index 0000000..ad9df76
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/Static.lean
+@@ -0,0 +1,65 @@
++import Blanc.Lift.BrainChain.Witness.World
++
++/-!
++# The static-reply premise of a whole frame
++
++`FrameStaticReplies R` bounds the reply of every `STATICCALL` the frame rooted at `R` makes, to the
++end of the frame.  A run the kernel evaluates as segments followed by a walk to the frame's halt
++meets it: every node the segments cross is not a call or is followed by a short reply, and the walk
++to the halt crosses no external instruction at all.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.RunReplies
++open Jaune.Exec.Deriv (ParentStep ParentPrefix)
++
++theorem frameStatic_of_short {R : Exec.Deriv} (h : ∀ y, ParentPrefix R y → ShortAt y) :
++    FrameStaticReplies R := by
++  intro M M' hp e hat
++  rcases h M hp with ⟨-, hs⟩ | hr
++  · exact (hs hat).elim
++  · exact hr M' e
++
++/-- **A frame's whole run, with every static reply short.**  As `segs_halt`, and the frame's
++root meets `FrameStaticReplies`. -/
++theorem segs_halt_static {code : ByteArray} {d : Nat} {T : CodeTries code d} {sevm : Sevm}
++    (hcode : sevm.code = code) {ps : List Seg} {c c' : PCfg} {n : Nat} {ex : Execution}
++    (hag : PAgree c) (h : runSegs T sevm ps c = some c')
++    (hh : pwalkH (.avoid 0) T sevm (noExecT T) n c' = .halt ex) :
++    ∃ R : Exec.Deriv, NodeAt sevm c R ∧ R.exn = ex ∧ FrameStaticReplies R := by
++  obtain ⟨R, hR⟩ := root_node sevm c
++  obtain ⟨hag', hrun⟩ := runSegs_sound hcode ps c c' h hag
++  obtain ⟨N, hN, hRN, hex, hbet⟩ := hrun R hR
++  obtain ⟨hexN, -, hall⟩ := pwalkH_halt (.avoid 0) T hcode (noExecT T) n c' ex hag' hh N hN
++  refine ⟨R, hR, hex ▸ hexN, frameStatic_of_short fun y hy => ?_⟩
++  have hsy : y.sevm.code = code := by
++    rw [Blanc.Exec.Deriv.ParentPrefix.sevm_eq hy, hR.2.1, hcode]
++  rcases parentPrefix_total hy hRN with hyN | hNy
++  · by_cases hne : y = N
++    · subst hne; exact shortAt_of_noExecT T hsy (hall y (.refl _)).1
++    · exact hbet y hy hyN hne
++  · exact shortAt_of_noExecT T hsy (hall y hNy).1
++
++/-- **A root call's whole frame, with every static reply short.**  As `frame_witness_halt`, and
++the frame's root meets `FrameStaticReplies`. -/
++theorem frame_witness_static {accts : List (Adr × Acct)} {writes : List ((Adr × B256) × B256)}
++    {time : Nat} {caller target : Adr} {code : ByteArray} {data : Bytes} {gas : Nat} {d : Nat}
++    {T : CodeTries code d} {sel : B256} {ps : List Seg} {c' : PCfg} {m : Msg} {n : Nat}
++    {ex : Execution}
++    (hm : m = rootMsg (worldOf accts writes) time caller target code data gas)
++    (he : frameEnterS (Frame.ofCall m) (acctShadowOf accts) = .run (rootEntry m accts))
++    (hshape : RootShape (rootEntry m accts) code sel)
++    (hsegs : runSegs T (rootEntry m accts).sta ps (rootCfg m accts writes) = some c')
++    (hh : pwalkH (.avoid 0) T (rootEntry m accts).sta (noExecT T) n c' = .halt ex) :
++    ∃ R : Exec.Deriv, FrameShape R code sel ∧ R.sevm = (rootEntry m accts).sta ∧
++      (∀ a k, R.devm.getStorVal a k = lookupS (rootCfg m accts writes).stor a k) ∧
++      R.exn = ex ∧ FrameStaticReplies R := by
++  subst hm
++  have hag := root_agree rfl he
++  obtain ⟨R, hR, hex, hst⟩ := segs_halt_static hshape.2.1 hag hsegs hh
++  refine ⟨R, frameShape_of_root hR rfl rfl hshape, hR.2.1, fun a k => ?_, hex, hst⟩
++  rw [hR.2.2]
++  exact getStorVal_of_agree hag a k
++
++end Blanc.Lift.BrainChain.Witness
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Executor.lean b/Blanc/Lift/BrainChain/Witness/V370/Executor.lean
+new file mode 100644
+index 0000000..f2962ca
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Executor.lean
+@@ -0,0 +1,274 @@
++import Blanc.Lift.BrainChain.Witness.V370.World
++import Blanc.Lift.BrainChain.V370.Executor.CheckTries
++import Blanc.Lift.BrainChain.V370.Executor.Guards
++import Blanc.Lift.BrainChain.V370.Executor.Marks
++
++/-!
++# DecisionExecutor 3.7.0: runs that succeed
++
++The executor carries its deployed code, its guardian in slot 3 and change 1, open: target `0x07a7`
++(code `STOP`), calldata `0x12345678`, eta 100 seconds before the block, queued by decision 7.  The
++DecisionLog stub answers `owner()` with the admin and `latestOf(subject, Change)` with 7.
++
++The guardian vetoes change 1; the admin clears a veto and names a guardian; the keeper executes
++change 1: the executor marks it, reads the log with a `STATICCALL`, and its `CALL` to the target
++succeeds.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370.Executor
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Executor
++open Blanc.Lift.BrainChain.Witness Blanc.Lift.BrainChain.Witness.V370
++
++def executorAdr : Adr := 0xfb8EEb3659083c65F465bc0b374135Fe84f39CB0
++def targetAdr : Adr := 0x00000000000000000000000000000000000007a7
++def guardianA : Adr := 0x0000000000000000000000000000000000009a2d
++
++def accts : List (Adr × Acct) :=
++  [(executorAdr, codeAcct code), (decisions, codeAcct decisionsCode), (targetAdr, codeAcct stopCode)]
++
++def writes : List ((Adr × B256) × B256) :=
++  [((executorAdr, 3), guardianA.toB256),
++   ((executorAdr, changeSlot 1), targetAdr.toB256),
++   ((executorAdr, changeSlot 1 + 1), (0x12345678 * 2 ^ 224 + 8 : Nat).toB256),
++   ((executorAdr, changeSlot 1 + 2), (time0 - 100 : Nat).toB256),
++   ((executorAdr, changeSlot 1 + 3), (7 : Nat).toB256)]
++
++def targetChild : Child := ⟨stopCode, 1, stopTries, 0⟩
++
++def executorMsg (caller : Adr) (data : Bytes) : Msg :=
++  rootMsg (worldOf accts writes) time0 caller executorAdr code data 1000000
++
++abbrev entryOf (caller : Adr) (data : Bytes) : Evm := rootEntry (executorMsg caller data) accts
++abbrev cfgOf (caller : Adr) (data : Bytes) : PCfg := rootCfg (executorMsg caller data) accts writes
++abbrev segsOf (caller : Adr) (data : Bytes) (ps : List Seg) : PCfg :=
++  (runSegs codeTries (entryOf caller data).sta ps (cfgOf caller data)).getD (cfgOf caller data)
++abbrev haltOf' (caller : Adr) (data : Bytes) (ps : List Seg) (n : Nat) : PRes :=
++  pwalkH (.avoid 0) codeTries (entryOf caller data).sta (noExecT codeTries) n (segsOf caller data ps)
++
++/-- What the kernel checks of the frame's start. -/
++def EntryFacts (caller : Adr) (data : Bytes) (sel : B256) (ps : List Seg) : Prop :=
++  frameEnterS (Frame.ofCall (executorMsg caller data)) (acctShadowOf accts) =
++      .run (entryOf caller data) ∧
++    (entryOf caller data).pc = 0 ∧ (entryOf caller data).sta.code = code ∧
++    (entryOf caller data).dyna.stack = [] ∧ (entryOf caller data).dyna.memory = Mem.empty ∧
++    (entryOf caller data).sta.benvStat.fork = .prague ∧
++    Sevm.selector (entryOf caller data).sta = sel ∧
++    (entryOf caller data).sta.currentTarget = executorAdr ∧
++    (entryOf caller data).sta.caller = caller ∧
++    lookupS (cfgOf caller data).stor executorAdr 3 = guardianA.toB256 ∧
++    runSegs codeTries (entryOf caller data).sta ps (cfgOf caller data) = some (segsOf caller data ps)
++
++/-- What the kernel checks of a call that runs as `ps` and halts `n` steps later. -/
++def HaltFacts (caller : Adr) (data : Bytes) (sel : B256) (ps : List Seg) (n : Nat) : Prop :=
++  EntryFacts caller data sel ps ∧
++    haltOf' caller data ps n = .halt (exOf (haltOf' caller data ps n))
++
++theorem halt_witness {caller : Adr} {data : Bytes} {sel : B256} {ps : List Seg} {n : Nat}
++    (h : HaltFacts caller data sel ps n) :
++    ∃ F : Exec.Deriv, FrameShape F code sel ∧ F.sevm = (entryOf caller data).sta ∧
++      F.sevm.caller = caller ∧ guardianIn F.sevm F.devm = guardianA ∧
++      F.exn = exOf (haltOf' caller data ps n) := by
++  obtain ⟨⟨he, hp, hc, hs, hm, hf, hsel, htgt, hcl, hg, hsegs⟩, hh⟩ := h
++  obtain ⟨F, hshape, hFs, hstor, hex⟩ :=
++    frame_witness_halt rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ hsegs hh
++  have hFs' : F.sevm = (entryOf caller data).sta := hFs
++  have hstor' : ∀ a k, F.devm.getStorVal a k = lookupS (cfgOf caller data).stor a k := hstor
++  refine ⟨F, hshape, hFs', hFs' ▸ hcl, ?_, hex⟩
++  rw [guardianIn, hFs', htgt, hstor', hg]
++  decide +kernel
++
++/-- `veto(1)`. -/
++def vetoData : Bytes := [0x1d, 0x28, 0xde, 0xc7] ++ (Nat.toB256 1).toBytes
++/-- `clearVeto(0x07a7, 0x12345678)`. -/
++def clearVetoData : Bytes :=
++  [0x24, 0x73, 0x6a, 0x1d] ++ targetAdr.toB256.toBytes ++ (0x12345678 * 2 ^ 224 : Nat).toB256.toBytes
++/-- `setGuardian(0x55)`. -/
++def setGuardianData : Bytes := [0x8a, 0x0d, 0xac, 0x4a] ++ (Nat.toB256 0x55).toBytes
++/-- `execute(1)`. -/
++def executeData : Bytes := [0xfe, 0x0d, 0x94, 0xc1] ++ (Nat.toB256 1).toBytes
++
++def clearVetoSegs : List Seg := [.walk 143, .call (decisionsChild 20)]
++def setGuardianSegs : List Seg := [.walk 128, .call (decisionsChild 20)]
++def readSegs : List Seg := [.walk 725]
++def callSegs : List Seg := [.walk 725, .call (decisionsChild 29), .walk 169]
++def executeSegs : List Seg := callSegs ++ [.call targetChild]
++
++theorem guardian_vetoes :
++    HaltFacts guardianA vetoData vetoSelector [] 307 ∧
++      isOk (exOf (haltOf' guardianA vetoData [] 307)) = true := by
++  unfold HaltFacts EntryFacts
++  kernel_rfl_and
++
++theorem admin_clears_veto :
++    HaltFacts admin clearVetoData clearVetoSelector clearVetoSegs 145 ∧
++      isOk (exOf (haltOf' admin clearVetoData clearVetoSegs 145)) = true := by
++  unfold HaltFacts EntryFacts
++  kernel_rfl_and
++
++theorem admin_names_guardian :
++    HaltFacts admin setGuardianData setGuardianSelector setGuardianSegs 158 ∧
++      isOk (exOf (haltOf' admin setGuardianData setGuardianSegs 158)) = true := by
++  unfold HaltFacts EntryFacts
++  kernel_rfl_and
++
++theorem keeper_executes :
++    HaltFacts keeper executeData executeSelector executeSegs 47 ∧
++      isOk (exOf (haltOf' keeper executeData executeSegs 47)) = true ∧
++      Sevm.argWord (entryOf keeper executeData).sta 0 = 1 := by
++  unfold HaltFacts EntryFacts
++  kernel_rfl_and
++
++theorem keeper_reaches_read :
++    EntryFacts keeper executeData executeSelector readSegs ∧
++      decodeT 14 codeTries.bytes (segsOf keeper executeData readSegs).pc =
++        some (.next (.exec .staticcall)) := by
++  unfold EntryFacts
++  kernel_rfl_and
++
++theorem keeper_reaches_call :
++    EntryFacts keeper executeData executeSelector callSegs ∧
++      decodeT 14 codeTries.bytes (segsOf keeper executeData callSegs).pc =
++        some (.next (.exec .call)) := by
++  unfold EntryFacts
++  kernel_rfl_and
++
++theorem change_apart : changeSlot 1 + 2 ≠ 0 := by decide +kernel
++
++/-- **`veto_requires_guardian`, exercised.**  Every premise holds: the guardian vetoes change 1,
++and the call succeeds. -/
++theorem veto_requires_guardian_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = guardianIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := guardian_vetoes
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, -, hcl, hg, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, by rw [hcl, hg]⟩
++
++/-- **`veto_requires_guardian`: the premises are jointly satisfiable.** -/
++theorem veto_requires_guardian_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := veto_requires_guardian_exercised
++  ⟨F, post, h⟩
++
++/-- **`clearVeto_requires_admin`, exercised.**  Every premise holds: the admin, whom the
++DecisionLog names as owner and who is not the guardian, clears a veto, and the call succeeds. -/
++theorem clearVeto_requires_admin_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = clearVetoSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = admin ∧ F.sevm.caller ≠ guardianIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := admin_clears_veto
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, -, hcl, hg, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, hcl,
++    by rw [hcl, hg]; decide +kernel⟩
++
++/-- **`clearVeto_requires_admin`: the premises are jointly satisfiable.** -/
++theorem clearVeto_requires_admin_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = clearVetoSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := clearVeto_requires_admin_exercised
++  ⟨F, post, h⟩
++
++/-- **`setGuardian_requires_admin`, exercised.**  Every premise holds: the admin, whom the
++DecisionLog names as owner and who is not the guardian, names a guardian, and the call
++succeeds. -/
++theorem setGuardian_requires_admin_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = admin ∧ F.sevm.caller ≠ guardianIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := admin_names_guardian
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, -, hcl, hg, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, hcl,
++    by rw [hcl, hg]; decide +kernel⟩
++
++/-- **`setGuardian_requires_admin`: the premises are jointly satisfiable.** -/
++theorem setGuardian_requires_admin_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setGuardian_requires_admin_exercised
++  ⟨F, post, h⟩
++
++/-- **`execute_requires_open_change`, exercised.**  Every premise holds: the keeper executes
++change 1, which is open and due, and the call succeeds. -/
++theorem execute_requires_open_change_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = executeSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ changeSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0 := by
++  obtain ⟨h, hok, harg⟩ := keeper_executes
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, -, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork,
++    by rw [hFs, harg]; exact change_apart⟩
++
++/-- **`execute_requires_open_change`: the premises are jointly satisfiable.** -/
++theorem execute_requires_open_change_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = executeSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ changeSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0 :=
++  execute_requires_open_change_exercised
++
++/-- **`execute_marks_before_calls`, exercised.**  Every premise holds: change 1's execution
++reaches its `STATICCALL` to the DecisionLog. -/
++theorem execute_marks_before_calls_exercised :
++    ∃ (R N : Exec.Deriv),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = executeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0 ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .staticcall) := by
++  obtain ⟨⟨he, hp, hc, hs, hm, hf, hsel, -, -, -, hsegs⟩, hdec⟩ := keeper_reaches_read
++  obtain ⟨-, -, harg⟩ := keeper_executes
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel', hfork⟩, hRs, -, -, hRN, hNs, hNpc, -, -⟩ :=
++    frame_witness rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ hsegs
++  have hRs' : R.sevm = (entryOf keeper executeData).sta := hRs
++  refine ⟨R, N, hpc, hcode, hstack, hmem, hsel', hfork, by rw [hRs', harg]; exact change_apart,
++    hRN, ?_⟩
++  rw [hNs, hcode, hNpc]
++  exact decodeT_sound codeTries hdec
++
++/-- **`execute_marks_before_calls`, exercised at the `CALL`.**  Every premise holds: after the
++log's answer, change 1's execution reaches its `CALL` to the target. -/
++theorem execute_marks_before_calls_call_exercised :
++    ∃ (R N : Exec.Deriv),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = executeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0 ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call) := by
++  obtain ⟨⟨he, hp, hc, hs, hm, hf, hsel, -, -, -, hsegs⟩, hdec⟩ := keeper_reaches_call
++  obtain ⟨-, -, harg⟩ := keeper_executes
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel', hfork⟩, hRs, -, -, hRN, hNs, hNpc, -, -⟩ :=
++    frame_witness rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ hsegs
++  have hRs' : R.sevm = (entryOf keeper executeData).sta := hRs
++  refine ⟨R, N, hpc, hcode, hstack, hmem, hsel', hfork, by rw [hRs', harg]; exact change_apart,
++    hRN, ?_⟩
++  rw [hNs, hcode, hNpc]
++  exact decodeT_sound codeTries hdec
++
++/-- **`execute_marks_before_calls`: the premises are jointly satisfiable.** -/
++theorem execute_marks_before_calls_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = executeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        changeSlot (Sevm.argWord R.sevm 0) + 2 ≠ 0 ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h⟩ := execute_marks_before_calls_exercised
++  ⟨R, N, .staticcall, h⟩
++
++end Blanc.Lift.BrainChain.Witness.V370.Executor
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Finalize.lean b/Blanc/Lift/BrainChain/Witness/V370/Finalize.lean
+new file mode 100644
+index 0000000..6f23470
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Finalize.lean
+@@ -0,0 +1,472 @@
++import Blanc.Lift.BrainChain.Witness.V370.World
++
++/-!
++# TaskBoard payments: runs that pay
++
++Each payment theorem gets two witnesses, both runs of the deployed board in a world the kernel
++evaluates:
++
++* `<theorem>_satisfiable`: every premise holds at once, the external instruction included;
++* `<theorem>_exercised`: every premise holds and the node is a `CALL` (the antecedent of the
++  conclusion), with the call it makes: the transfer of the bounty to the payee, or its refund to
++  the poster.
++
++Task 1 of the 3.7.0 board is stored with a bounty of 1000, no fee, no stake held, its windows
++closed and the payee `payee`; the token answers 1.  `CALL`s before the node run into the token and
++return 32 bytes, so the reply premise holds.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Board
++open Blanc.Lift.BrainChain.Witness Blanc.Lift.RunReplies
++
++def gradedW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 4 1)
++def gradedSegs : List Seg := [.walk 741]
++def gradedAt : PCfg :=
++  (runSegs codeTries (boardEntry gradedW (finalizeData 1)).sta gradedSegs (boardCfg gradedW (finalizeData 1))).getD
++    (boardCfg gradedW (finalizeData 1))
++
++theorem graded_facts :
++    CallFacts gradedW (finalizeData 1) finalizeSelector gradedSegs gradedAt ∧
++    Sevm.argWord (boardEntry gradedW (finalizeData 1)).sta 0 = 1 ∧
++    lookupS (boardCfg gradedW (finalizeData 1)).stor boardAdr (taskSlot 1 + 1) =
++      taskWord 1000 0 4 1 ∧
++    transferCheck gradedAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`finalize_pays_graded`, exercised.**  Every premise holds with `N` a `CALL` of the frame; the
++task's pay flag is set, and the call transfers the bounty to the payee. -/
++theorem finalize_pays_graded_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, htr⟩ := graded_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, ?_, ?_,
++    hrep, hRN, hat⟩, ?_, hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++
++/-- **`finalize_pays_graded`: the premises are jointly satisfiable.** -/
++theorem finalize_pays_graded_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := finalize_pays_graded_exercised
++  ⟨R, N, .call, h⟩
++
++def disputedW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 5 1)
++def disputedSegs : List Seg := [.walk 796]
++def disputedAt : PCfg :=
++  (runSegs codeTries (boardEntry disputedW (finalizeData 1)).sta disputedSegs (boardCfg disputedW (finalizeData 1))).getD
++    (boardCfg disputedW (finalizeData 1))
++
++theorem disputed_facts :
++    CallFacts disputedW (finalizeData 1) finalizeSelector disputedSegs disputedAt ∧
++    Sevm.argWord (boardEntry disputedW (finalizeData 1)).sta 0 = 1 ∧
++    lookupS (boardCfg disputedW (finalizeData 1)).stor boardAdr (taskSlot 1 + 1) =
++      taskWord 1000 0 5 1 ∧
++    transferCheck disputedAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`finalize_pays_disputed`, exercised.**  Every premise holds with `N` a `CALL` of the frame; the
++task's pay flag is set, and the call transfers the bounty to the payee. -/
++theorem finalize_pays_disputed_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      acceptedOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, htr⟩ := disputed_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, ?_, ?_,
++    hrep, hRN, hat⟩, ?_, hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++
++/-- **`finalize_pays_disputed`: the premises are jointly satisfiable.** -/
++theorem finalize_pays_disputed_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := finalize_pays_disputed_exercised
++  ⟨R, N, .call, h⟩
++
++def ruledW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 8 0) ++ [((boardAdr, mapSlot 1 12), (2 ^ 144 : Nat).toB256)]
++def ruledSegs : List Seg := [.walk 825]
++def ruledAt : PCfg :=
++  (runSegs codeTries (boardEntry ruledW (finalizeData 1)).sta ruledSegs (boardCfg ruledW (finalizeData 1))).getD
++    (boardCfg ruledW (finalizeData 1))
++
++theorem ruled_facts :
++    CallFacts ruledW (finalizeData 1) finalizeSelector ruledSegs ruledAt ∧
++    Sevm.argWord (boardEntry ruledW (finalizeData 1)).sta 0 = 1 ∧
++    lookupS (boardCfg ruledW (finalizeData 1)).stor boardAdr (taskSlot 1 + 1) =
++      taskWord 1000 0 8 0 ∧
++    lookupS (boardCfg ruledW (finalizeData 1)).stor boardAdr (mapSlot 1 12) =
++      (2 ^ 144 : Nat).toB256 ∧
++    transferCheck ruledAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`finalize_pays_ruled`, exercised.**  Every premise holds with `N` a `CALL` of the frame; the
++task's pay flag is set, and the call transfers the bounty to the payee. -/
++theorem finalize_pays_ruled_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∧
++        mapSlot (Sevm.argWord R.sevm 0) 12 ≠ 0 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 12)) = 1 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, happ, htr⟩ := ruled_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  have hap := task_word htgt hstor happ
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, ?_, ?_, ?_,
++    hrep, hRN, hat⟩, ?_, hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha, hap]; decide +kernel
++
++/-- **`finalize_pays_ruled`: the premises are jointly satisfiable.** -/
++theorem finalize_pays_ruled_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∧
++        mapSlot (Sevm.argWord R.sevm 0) 12 ≠ 0 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := finalize_pays_ruled_exercised
++  ⟨R, N, .call, h⟩
++
++def appealedW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 9 0) ++
++    [((boardAdr, mapSlot 1 12), (2 ^ 144 : Nat).toB256), ((boardAdr, mapSlot 1 12 + 1), appellant.toB256),
++     ((boardAdr, mapSlot 1 12 + 2), (100 + (time0 - 100) * 2 ^ 128 : Nat).toB256)]
++def appealedSegs : List Seg := [.walk 663, .call tokenChild, .walk 655]
++def appealedAt : PCfg :=
++  (runSegs codeTries (boardEntry appealedW (finalizeData 1)).sta appealedSegs (boardCfg appealedW (finalizeData 1))).getD
++    (boardCfg appealedW (finalizeData 1))
++
++theorem appealed_facts :
++    CallFacts appealedW (finalizeData 1) finalizeSelector appealedSegs appealedAt ∧
++    Sevm.argWord (boardEntry appealedW (finalizeData 1)).sta 0 = 1 ∧
++    lookupS (boardCfg appealedW (finalizeData 1)).stor boardAdr (taskSlot 1 + 1) =
++      taskWord 1000 0 9 0 ∧
++    lookupS (boardCfg appealedW (finalizeData 1)).stor boardAdr (mapSlot 1 12) =
++      (2 ^ 144 : Nat).toB256 ∧
++    transferCheck appealedAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`finalize_pays_appealed`, exercised.**  Every premise holds with `N` a `CALL` of the frame; the
++task's pay flag is set, and the call transfers the bounty to the payee. -/
++theorem finalize_pays_appealed_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 12)) = 1 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, happ, htr⟩ := appealed_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  have hap := task_word htgt hstor happ
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, ?_, ?_,
++    hrep, hRN, hat⟩, ?_, hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++  · rw [ha, hap]; decide +kernel
++
++/-- **`finalize_pays_appealed`: the premises are jointly satisfiable.** -/
++theorem finalize_pays_appealed_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := finalize_pays_appealed_exercised
++  ⟨R, N, .call, h⟩
++
++def refund1W : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 1 0)
++def refund1Segs : List Seg := [.walk 475]
++def refund1At : PCfg :=
++  (runSegs codeTries (boardEntry refund1W (finalizeData 1)).sta refund1Segs (boardCfg refund1W (finalizeData 1))).getD
++    (boardCfg refund1W (finalizeData 1))
++
++theorem refund1_facts :
++    CallFacts refund1W (finalizeData 1) finalizeSelector refund1Segs refund1At ∧
++    Sevm.argWord (boardEntry refund1W (finalizeData 1)).sta 0 = 1 ∧
++    lookupS (boardCfg refund1W (finalizeData 1)).stor boardAdr (taskSlot 1 + 1) =
++      taskWord 1000 0 1 0 ∧
++    transferCheck refund1At.devm tokenWord poster.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`finalize_refunds_poster`, exercised.**  Every premise holds with `N` a `CALL` of the frame:
++an open task past its deadline, refunded to its poster. -/
++theorem finalize_refunds_poster_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        (statusOf (R.devm.getStorVal R.sevm.currentTarget
++            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
++          statusOf (R.devm.getStorVal R.sevm.currentTarget
++            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
++          statusOf (R.devm.getStorVal R.sevm.currentTarget
++            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3) ∧
++        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      TransferAt N.devm tokenWord poster.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, htr⟩ := refund1_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, -, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, ?_, .inl ?_, hRN, hat⟩,
++    hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++
++/-- **`finalize_refunds_poster`: the premises are jointly satisfiable.** -/
++theorem finalize_refunds_poster_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        (statusOf (R.devm.getStorVal R.sevm.currentTarget
++            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∨
++          statusOf (R.devm.getStorVal R.sevm.currentTarget
++            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 2 ∨
++          statusOf (R.devm.getStorVal R.sevm.currentTarget
++            (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 3) ∧
++        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := finalize_refunds_poster_exercised
++  ⟨R, N, .call, h⟩
++
++/-- The nine statuses `finalize_pays_on_acceptance` covers. -/
++def AnyStatus (w : B256) : Prop :=
++  statusOf w = 1 ∨ statusOf w = 2 ∨ statusOf w = 3 ∨ statusOf w = 4 ∨ statusOf w = 5 ∨
++    statusOf w = 6 ∨ statusOf w = 7 ∨ statusOf w = 8 ∨ statusOf w = 9
++
++/-- **`finalize_pays_on_acceptance`, exercised.**  Every premise holds with `N` a `CALL` of the
++frame, on a graded task that was accepted: the call pays the payee the bounty. -/
++theorem finalize_pays_on_acceptance_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧ mapSlot (Sevm.argWord R.sevm 0) 12 ≠ 0 ∧
++        AnyStatus (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 4 ∧
++      acceptedOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, htr⟩ := graded_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, ?_, ?_, ?_, hrep, hRN, hat⟩, ?_, ?_,
++    hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha, hst]; unfold AnyStatus; decide +kernel
++  · rw [ha, hst]; decide +kernel
++  · rw [ha, hst]; decide +kernel
++
++/-- **`finalize_pays_on_acceptance`, exercised on a refund.**  An open task past its deadline: the
++call refunds the poster. -/
++theorem finalize_pays_on_acceptance_refund_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧ mapSlot (Sevm.argWord R.sevm 0) 12 ≠ 0 ∧
++        AnyStatus (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 1 ∧
++      TransferAt N.devm tokenWord poster.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, htr⟩ := refund1_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, ?_, ?_, ?_, hrep, hRN, hat⟩, ?_,
++    hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha, hst]; unfold AnyStatus; decide +kernel
++  · rw [ha, hst]; decide +kernel
++
++/-- **`finalize_pays_on_acceptance`: the premises are jointly satisfiable.** -/
++theorem finalize_pays_on_acceptance_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧ mapSlot (Sevm.argWord R.sevm 0) 12 ≠ 0 ∧
++        AnyStatus (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := finalize_pays_on_acceptance_exercised
++  ⟨R, N, .call, h⟩
++
++def paidW : List ((Adr × B256) × B256) := task1 (taskWord 1000 0 6 1)
++def refundedW : List ((Adr × B256) × B256) := task1 (taskWord 1000 0 7 0)
++
++theorem settled_facts (writes : List ((Adr × B256) × B256)) (status : Nat)
++    (h : frameEnterS (Frame.ofCall (boardMsg writes (finalizeData 1))) (acctShadowOf accts) =
++        .run (boardEntry writes (finalizeData 1)) ∧
++      (boardEntry writes (finalizeData 1)).pc = 0 ∧
++      (boardEntry writes (finalizeData 1)).sta.code = code ∧
++      (boardEntry writes (finalizeData 1)).dyna.stack = [] ∧
++      (boardEntry writes (finalizeData 1)).dyna.memory = Mem.empty ∧
++      (boardEntry writes (finalizeData 1)).sta.benvStat.fork = .prague ∧
++      Sevm.selector (boardEntry writes (finalizeData 1)).sta = finalizeSelector ∧
++      (boardEntry writes (finalizeData 1)).sta.currentTarget = boardAdr ∧
++      Sevm.argWord (boardEntry writes (finalizeData 1)).sta 0 = 1 ∧
++      statusOf (lookupS (boardCfg writes (finalizeData 1)).stor boardAdr (taskSlot 1 + 1)) =
++        status.toB256 ∧
++      pwalkH (.avoid 0) codeTries (boardEntry writes (finalizeData 1)).sta (noExecT codeTries) 222
++          (boardCfg writes (finalizeData 1)) =
++        .halt (exOf (pwalkH (.avoid 0) codeTries (boardEntry writes (finalizeData 1)).sta
++          (noExecT codeTries) 222 (boardCfg writes (finalizeData 1)))) ∧
++      isErr (exOf (pwalkH (.avoid 0) codeTries (boardEntry writes (finalizeData 1)).sta
++          (noExecT codeTries) 222 (boardCfg writes (finalizeData 1)))) = true) :
++    ∃ R : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = status.toB256) ∧
++      ∃ err, R.exn = .error err := by
++  obtain ⟨he, hp, hc, hs, hm, hf, hsel, htgt, harg, hstat, hh, herr⟩ := h
++  obtain ⟨R, ⟨hpc, hcode, hstack, hmem, hsel', hfork⟩, hRs, hstor, hex⟩ :=
++    frame_witness_halt (ps := []) rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ rfl hh
++  have hRs' : R.sevm = (boardEntry writes (finalizeData 1)).sta := hRs
++  have hstor' : ∀ a k, R.devm.getStorVal a k =
++      lookupS (boardCfg writes (finalizeData 1)).stor a k := hstor
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs']; exact harg
++  refine ⟨R, ⟨hpc, hcode, hstack, hmem, hsel', hfork, ?_, ?_⟩, ?_⟩
++  · rw [ha]; decide +kernel
++  · rw [ha, hRs', htgt, hstor']; exact hstat
++  · revert herr
++    rw [hex]
++    cases exOf _ with
++    | error e => exact fun _ => ⟨e, rfl⟩
++    | ok _ => intro h; cases h
++
++/-- **`finalize_never_calls_status6`, exercised.**  A `finalize` on a paid task runs and reverts
++(`BadStatus`): the frame's path ends without a `CALL`. -/
++theorem finalize_never_calls_status6_exercised :
++    ∃ R : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6) ∧
++      ∃ err, R.exn = .error err :=
++  settled_facts paidW 6 (by unfold boardEntry boardMsg boardCfg; kernel_rfl_and)
++
++/-- **`finalize_never_calls_status7`, exercised.**  A `finalize` on a refunded task runs and
++reverts. -/
++theorem finalize_never_calls_status7_exercised :
++    ∃ R : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7) ∧
++      ∃ err, R.exn = .error err :=
++  settled_facts refundedW 7 (by unfold boardEntry boardMsg boardCfg; kernel_rfl_and)
++
++/-- **`finalize_never_calls_status6`: the premises are jointly satisfiable.** -/
++theorem finalize_never_calls_status6_satisfiable :
++    ∃ R N : Exec.Deriv,
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 6 ∧
++        Exec.Deriv.ParentPrefix R N :=
++  let ⟨R, h, _⟩ := finalize_never_calls_status6_exercised
++  ⟨R, R, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
++    h.2.2.2.2.2.2.2, .refl _⟩
++
++/-- **`finalize_never_calls_status7`: the premises are jointly satisfiable.** -/
++theorem finalize_never_calls_status7_satisfiable :
++    ∃ R N : Exec.Deriv,
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = finalizeSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        taskSlot (Sevm.argWord R.sevm 0) + 1 ≠ 0 ∧
++        statusOf (R.devm.getStorVal R.sevm.currentTarget
++          (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 7 ∧
++        Exec.Deriv.ParentPrefix R N :=
++  let ⟨R, h, _⟩ := finalize_never_calls_status7_exercised
++  ⟨R, R, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
++    h.2.2.2.2.2.2.2, .refl _⟩
++
++end Blanc.Lift.BrainChain.Witness.V370
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Gate.lean b/Blanc/Lift/BrainChain/Witness/V370/Gate.lean
+new file mode 100644
+index 0000000..aad6f4f
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Gate.lean
+@@ -0,0 +1,327 @@
++import Blanc.Lift.BrainChain.Witness.World
++import Blanc.Lift.BrainChain.V370.Gate.Check
++import Blanc.Lift.BrainChain.V370.Gate.Guards
++import Blanc.Lift.BrainChain.V370.Gate.Writes
++import Blanc.Lift.BrainChain.V370.Board.CheckTries
++import Blanc.Lift.BrainChain.V370.Executor.CheckTries
++
++/-!
++# GuardianGate (3.7.0): runs that succeed
++
++The gate, the board and the executor carry their deployed code.  The gate is the board's guardian
++(slot 5) and the executor's (slot 3); the executor holds change 1, open, its target `0x07a7`.  The
++watcher is stored in the gate's slot 0.
++
++The safe unpauses the board through the gate, and the watcher pauses it: the gate's `CALL` runs
++the board's own `setPaused`, which succeeds.  The watcher vetoes change 1 through the gate: the
++executor's `veto` succeeds.  The safe sets the watcher.  The watcher's unpause reverts.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370.Gate
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Gate
++open Blanc.Lift.BrainChain.Witness
++
++def gateAdr : Adr := 0xf7A83eCF7DD352aB0ED7382d7355A1BEaA03a5d8
++def executorAdr : Adr := 0xfb8EEb3659083c65F465bc0b374135Fe84f39CB0
++def boardAdr : Adr := 0xD20f72a752FbDb136111e5c443e0ED4F94471b49
++def watcher : Adr := 0x000000000000000000000000000000000000a7c4
++
++def accts : List (Adr × Acct) :=
++  [(gateAdr, codeAcct code), (boardAdr, codeAcct Blanc.Lift.BrainChain.V370.Board.code), (executorAdr, codeAcct Blanc.Lift.BrainChain.V370.Executor.code)]
++
++def writes : List ((Adr × B256) × B256) :=
++  [((gateAdr, 0), watcher.toB256), ((boardAdr, 5), gateAdr.toB256),
++   ((executorAdr, 3), gateAdr.toB256),
++   ((executorAdr, mapSlot 1 7), (0x7a7 : Nat).toB256),
++   ((executorAdr, mapSlot 1 7 + 1), (0x12345678 * 2 ^ 224 + 8 : Nat).toB256)]
++
++/-- The board's `setPaused`, as the gate calls it: unpausing takes 190 steps, pausing 213. -/
++def boardChild (steps : Nat) : Child :=
++  ⟨Blanc.Lift.BrainChain.V370.Board.code, 15, Blanc.Lift.BrainChain.V370.Board.codeTries, steps⟩
++def executorChild : Child :=
++  ⟨Blanc.Lift.BrainChain.V370.Executor.code, 14, Blanc.Lift.BrainChain.V370.Executor.codeTries, 306⟩
++
++/-- `sel(w, "")`. -/
++def call2 (sel : List UInt8) (w : Nat) : Bytes :=
++  sel ++ (Nat.toB256 w).toBytes ++ (Nat.toB256 64).toBytes ++ (Nat.toB256 0).toBytes
++
++def gateMsg (caller : Adr) (data : Bytes) : Msg :=
++  rootMsg (worldOf accts writes) 1700000000 caller gateAdr code data 1000000
++
++/-- What the kernel checks of a gate call by `caller` that runs as `ps` and halts `n` steps
++later. -/
++def HaltFacts (caller : Adr) (data : Bytes) (sel : B256) (ps : List Seg) (n : Nat) : Prop :=
++  frameEnterS (Frame.ofCall (gateMsg caller data)) (acctShadowOf accts) =
++      .run (rootEntry (gateMsg caller data) accts) ∧
++    (rootEntry (gateMsg caller data) accts).pc = 0 ∧
++    (rootEntry (gateMsg caller data) accts).sta.code = code ∧
++    (rootEntry (gateMsg caller data) accts).dyna.stack = [] ∧
++    (rootEntry (gateMsg caller data) accts).dyna.memory = Mem.empty ∧
++    (rootEntry (gateMsg caller data) accts).sta.benvStat.fork = .prague ∧
++    Sevm.selector (rootEntry (gateMsg caller data) accts).sta = sel ∧
++    (rootEntry (gateMsg caller data) accts).sta.currentTarget = gateAdr ∧
++    (rootEntry (gateMsg caller data) accts).sta.caller = caller ∧
++    lookupS (rootCfg (gateMsg caller data) accts writes).stor gateAdr 0 = watcher.toB256 ∧
++    runSegs codeTries (rootEntry (gateMsg caller data) accts).sta ps
++        (rootCfg (gateMsg caller data) accts writes) =
++      some ((runSegs codeTries (rootEntry (gateMsg caller data) accts).sta ps
++        (rootCfg (gateMsg caller data) accts writes)).getD (rootCfg (gateMsg caller data) accts writes)) ∧
++    pwalkH (.avoid 0) codeTries (rootEntry (gateMsg caller data) accts).sta (noExecT codeTries) n
++        ((runSegs codeTries (rootEntry (gateMsg caller data) accts).sta ps
++          (rootCfg (gateMsg caller data) accts writes)).getD (rootCfg (gateMsg caller data) accts writes)) =
++      .halt (exOf (pwalkH (.avoid 0) codeTries (rootEntry (gateMsg caller data) accts).sta
++        (noExecT codeTries) n
++        ((runSegs codeTries (rootEntry (gateMsg caller data) accts).sta ps
++          (rootCfg (gateMsg caller data) accts writes)).getD
++          (rootCfg (gateMsg caller data) accts writes))))
++
++theorem halt_witness {caller : Adr} {data : Bytes} {sel : B256} {ps : List Seg} {n : Nat}
++    (h : HaltFacts caller data sel ps n) :
++    ∃ F : Exec.Deriv, FrameShape F code sel ∧ F.sevm = (rootEntry (gateMsg caller data) accts).sta ∧
++      F.sevm.caller = caller ∧ watcherIn F.sevm F.devm = watcher ∧
++      F.exn = exOf (pwalkH (.avoid 0) codeTries (rootEntry (gateMsg caller data) accts).sta
++        (noExecT codeTries) n
++        ((runSegs codeTries (rootEntry (gateMsg caller data) accts).sta ps
++          (rootCfg (gateMsg caller data) accts writes)).getD
++          (rootCfg (gateMsg caller data) accts writes))) := by
++  obtain ⟨he, hp, hc, hs, hm, hf, hsel, htgt, hcl, hw, hsegs, hh⟩ := h
++  obtain ⟨F, hshape, hFs, hstor, hex⟩ :=
++    frame_witness_halt rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ hsegs hh
++  have hFs' : F.sevm = (rootEntry (gateMsg caller data) accts).sta := hFs
++  refine ⟨F, hshape, hFs', hFs' ▸ hcl, ?_, hex⟩
++  have hw' : lookupS (rootCfg (rootMsg (worldOf accts writes) 1700000000 caller gateAdr code data 1000000)
++      accts writes).stor gateAdr 0 = watcher.toB256 := hw
++  rw [watcherIn, hFs', htgt, hstor, hw']
++  decide +kernel
++
++def unpauseSegs : List Seg := [.walk 205, .xsize, .walk 8, .call (boardChild 190)]
++def pauseSegs : List Seg := [.walk 224, .xsize, .walk 8, .call (boardChild 213)]
++def vetoSafeSegs : List Seg := [.walk 190, .xsize, .walk 8, .call executorChild]
++def vetoSegs : List Seg := [.walk 202, .xsize, .walk 8, .call executorChild]
++
++theorem safe_unpauses :
++    HaltFacts safe (call2 [0x5b, 0x95, 0xe0, 0xa6] 0) setPausedSelector unpauseSegs 109 ∧
++    Sevm.argWord (rootEntry (gateMsg safe (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts).sta 0 = 0 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries
++      (rootEntry (gateMsg safe (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts).sta (noExecT codeTries) 109
++      ((runSegs codeTries (rootEntry (gateMsg safe (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts).sta
++        unpauseSegs (rootCfg (gateMsg safe (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts writes)).getD
++        (rootCfg (gateMsg safe (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts writes)))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem watcher_pauses :
++    HaltFacts watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 1) setPausedSelector pauseSegs 109 ∧
++    Sevm.argWord (rootEntry (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 1)) accts).sta 0 = 1 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries
++      (rootEntry (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 1)) accts).sta (noExecT codeTries) 109
++      ((runSegs codeTries (rootEntry (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 1)) accts).sta
++        pauseSegs (rootCfg (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 1)) accts writes)).getD
++        (rootCfg (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 1)) accts writes)))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem watcher_unpauses :
++    HaltFacts watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 0) setPausedSelector [] 192 ∧
++    Sevm.argWord (rootEntry (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts).sta 0 = 0 ∧
++    isErr (exOf (pwalkH (.avoid 0) codeTries
++      (rootEntry (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts).sta (noExecT codeTries) 192
++      ((runSegs codeTries (rootEntry (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts).sta
++        [] (rootCfg (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts writes)).getD
++        (rootCfg (gateMsg watcher (call2 [0x5b, 0x95, 0xe0, 0xa6] 0)) accts writes)))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem watcher_vetoes :
++    HaltFacts watcher (call2 [0xb9, 0x18, 0x06, 0x82] 1) vetoSelector vetoSegs 100 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries
++      (rootEntry (gateMsg watcher (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts).sta (noExecT codeTries) 100
++      ((runSegs codeTries (rootEntry (gateMsg watcher (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts).sta
++        vetoSegs (rootCfg (gateMsg watcher (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts writes)).getD
++        (rootCfg (gateMsg watcher (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts writes)))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem safe_vetoes :
++    HaltFacts safe (call2 [0xb9, 0x18, 0x06, 0x82] 1) vetoSelector vetoSafeSegs 100 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries
++      (rootEntry (gateMsg safe (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts).sta (noExecT codeTries) 100
++      ((runSegs codeTries (rootEntry (gateMsg safe (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts).sta
++        vetoSafeSegs (rootCfg (gateMsg safe (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts writes)).getD
++        (rootCfg (gateMsg safe (call2 [0xb9, 0x18, 0x06, 0x82] 1)) accts writes)))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++/-- `setWatcher(0x55)`. -/
++def setWatcherData : Bytes := [0x24, 0xf4, 0x8b, 0xc5] ++ (Nat.toB256 0x55).toBytes
++
++theorem safe_sets_watcher :
++    HaltFacts safe setWatcherData setWatcherSelector [] 122 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries (rootEntry (gateMsg safe setWatcherData) accts).sta
++      (noExecT codeTries) 122
++      ((runSegs codeTries (rootEntry (gateMsg safe setWatcherData) accts).sta []
++        (rootCfg (gateMsg safe setWatcherData) accts writes)).getD
++        (rootCfg (gateMsg safe setWatcherData) accts writes)))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem safe_ne_watcher : safe ≠ watcher := by decide +kernel
++
++/-- **`setPaused_requires_safe_or_watcher`, exercised.**  Every premise holds: the watcher, who is
++not the safe, pauses the board through the gate, and the call succeeds. -/
++theorem setPaused_requires_safe_or_watcher_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller ≠ safe ∧ Sevm.argWord F.sevm 0 ≠ 0 ∧ F.sevm.caller = watcherIn F.sevm F.devm := by
++  obtain ⟨h, harg, hok⟩ := watcher_pauses
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, hcl, hw, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, ?_, ?_, ?_⟩
++  · rw [hcl]; exact safe_ne_watcher.symm
++  · rw [hFs, harg]; decide
++  · rw [hcl, hw]
++
++/-- **`setPaused_requires_safe_or_watcher`: the premises are jointly satisfiable.** -/
++theorem setPaused_requires_safe_or_watcher_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setPaused_requires_safe_or_watcher_exercised
++  ⟨F, post, h⟩
++
++/-- **`unpause_requires_safe`, exercised.**  Every premise holds: the safe unpauses the board
++through the gate, and the call succeeds. -/
++theorem unpause_requires_safe_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ Sevm.argWord F.sevm 0 = 0 ∧
++        F.exn = .ok post ∧ CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = safe := by
++  obtain ⟨h, harg, hok⟩ := safe_unpauses
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, hcl, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, by rw [hFs, harg], hex.trans hpost, hfork⟩, hcl⟩
++
++/-- **`unpause_requires_safe`: the premises are jointly satisfiable.** -/
++theorem unpause_requires_safe_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ Sevm.argWord F.sevm 0 = 0 ∧
++        F.exn = .ok post ∧ CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := unpause_requires_safe_exercised
++  ⟨F, post, h⟩
++
++/-- The watcher's unpause reverts. -/
++theorem unpause_by_watcher_reverts :
++    ∃ F : Exec.Deriv,
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ Sevm.argWord F.sevm 0 = 0 ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = watcherIn F.sevm F.devm ∧ F.sevm.caller ≠ safe ∧ ∃ e, F.exn = .error e := by
++  obtain ⟨h, harg, herr⟩ := watcher_unpauses
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, hcl, hw, hex⟩ := halt_witness h
++  obtain ⟨e, he⟩ := error_of_isErr herr
++  refine ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, by rw [hFs, harg], hfork⟩, by rw [hcl, hw], ?_, e,
++    hex.trans he⟩
++  rw [hcl]; exact safe_ne_watcher.symm
++
++/-- **`veto_requires_safe_or_watcher`, exercised.**  Every premise holds: the watcher, who is not
++the safe, vetoes change 1 through the gate, and the call succeeds. -/
++theorem veto_requires_safe_or_watcher_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller ≠ safe ∧ F.sevm.caller = watcherIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := watcher_vetoes
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, -, hcl, hw, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, ?_, by rw [hcl, hw]⟩
++  rw [hcl]; exact safe_ne_watcher.symm
++
++/-- **`veto_requires_safe_or_watcher`, exercised by the safe.** -/
++theorem veto_requires_safe_or_watcher_safe_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = safe := by
++  obtain ⟨h, hok⟩ := safe_vetoes
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, -, hcl, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, hcl⟩
++
++/-- **`veto_requires_safe_or_watcher`: the premises are jointly satisfiable.** -/
++theorem veto_requires_safe_or_watcher_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = vetoSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := veto_requires_safe_or_watcher_exercised
++  ⟨F, post, h⟩
++
++/-- **`setWatcher_requires_safe`, exercised.**  The safe sets the watcher; the call succeeds. -/
++theorem setWatcher_requires_safe_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setWatcherSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = safe := by
++  obtain ⟨h, hok⟩ := safe_sets_watcher
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, -, hcl, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, hcl⟩
++
++/-- **`setWatcher_requires_safe`: the premises are jointly satisfiable.** -/
++theorem setWatcher_requires_safe_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setWatcherSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setWatcher_requires_safe_exercised
++  ⟨F, post, h⟩
++
++def watcherAt : PCfg :=
++  (runSegs codeTries (rootEntry (gateMsg safe setWatcherData) accts).sta [.walk 110]
++    (rootCfg (gateMsg safe setWatcherData) accts writes)).getD
++    (rootCfg (gateMsg safe setWatcherData) accts writes)
++
++def watcherNext : PCfg :=
++  cfgOr watcherAt (pstepH (.avoid 0) codeTries (rootEntry (gateMsg safe setWatcherData) accts).sta
++    watcherAt)
++
++theorem watcher_write_facts :
++    runSegs codeTries (rootEntry (gateMsg safe setWatcherData) accts).sta [.walk 110]
++        (rootCfg (gateMsg safe setWatcherData) accts writes) = some watcherAt ∧
++      decodeT 11 codeTries.bytes watcherAt.pc = some (.next (.reg .sstore)) ∧
++      pstepH (.avoid 0) codeTries (rootEntry (gateMsg safe setWatcherData) accts).sta watcherAt =
++        .cont watcherNext ∧
++      watcherAt.devm.stack = 0 :: 0x55 :: watcherAt.devm.stack.tail.tail := by
++  kernel_rfl_and
++
++/-- **`storage_writes`, exercised.**  Every premise holds: the safe's `setWatcher` writes slot 0. -/
++theorem storage_writes_exercised :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write) ∧
++      write.key = 0 ∧ write.value = 0x55 ∧ root.sevm.caller = safe := by
++  obtain ⟨⟨he, hp, hc, hs, hm, hf, hsel, -, hcl, -, -, -⟩, -⟩ := safe_sets_watcher
++  obtain ⟨hsegs, hdec, hstep, hst⟩ := watcher_write_facts
++  obtain ⟨R, N, w, ⟨hpc, hcode, -, -, -, hfork⟩, hRs, hRN, hfound, hk, hv⟩ :=
++    sstore_witness rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ hsegs hdec hstep hst
++  have hRs' : R.sevm = (rootEntry (gateMsg safe setWatcherData) accts).sta := hRs
++  exact ⟨R, N, w, ⟨hpc, hcode, hfork, hRN, hfound⟩, hk, hv, hRs' ▸ hcl⟩
++
++/-- **`storage_writes`: the premises are jointly satisfiable.** -/
++theorem storage_writes_satisfiable :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write :=
++  let ⟨root, node, write, h, _⟩ := storage_writes_exercised
++  ⟨root, node, write, h⟩
++
++end Blanc.Lift.BrainChain.Witness.V370.Gate
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Guards.lean b/Blanc/Lift/BrainChain/Witness/V370/Guards.lean
+new file mode 100644
+index 0000000..d1c3d29
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Guards.lean
+@@ -0,0 +1,291 @@
++import Blanc.Lift.BrainChain.Witness.V370.World
++import Blanc.Lift.BrainChain.V370.Board.Writes
++import Blanc.Lift.BrainChain.V370.Board.Admin
++
++/-!
++# TaskBoard 3.7.0 administration: runs that succeed
++
++The board's owner and guardian are stored in slots 4 and 5.  The guardian pauses the board, the
++owner names a guardian and an owner; each call runs to a successful halt.  A stranger's
++`setPaused` reverts.  The guardian's `setPaused` writes slot 5.  The admin (the account the
++DecisionLog's `owner()` answers) sets the verdict signer, which writes slot 15.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370.Guards
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Board
++open Blanc.Lift.BrainChain.Witness Blanc.Lift.BrainChain.Witness.V370
++
++def guardianA : Adr := 0x0000000000000000000000000000000000009a2d
++def ownerA : Adr := 0x0000000000000000000000000000000000000e1e
++
++def adminW : List ((Adr × B256) × B256) :=
++  [((boardAdr, 4), ownerA.toB256), ((boardAdr, 5), guardianA.toB256)]
++
++/-- A one-word call. -/
++def call1 (sel : List UInt8) (w : B256) : Bytes := sel ++ w.toBytes
++
++/-- What the kernel checks of a board call by `caller` that halts after `n` steps. -/
++def HaltFacts (data : Bytes) (caller : Adr) (sel : B256) (n : Nat) : Prop :=
++  frameEnterS (Frame.ofCall (boardMsg adminW data caller)) (acctShadowOf accts) =
++      .run (boardEntry adminW data caller) ∧
++    (boardEntry adminW data caller).pc = 0 ∧ (boardEntry adminW data caller).sta.code = code ∧
++    (boardEntry adminW data caller).dyna.stack = [] ∧
++    (boardEntry adminW data caller).dyna.memory = Mem.empty ∧
++    (boardEntry adminW data caller).sta.benvStat.fork = .prague ∧
++    Sevm.selector (boardEntry adminW data caller).sta = sel ∧
++    (boardEntry adminW data caller).sta.currentTarget = boardAdr ∧
++    (boardEntry adminW data caller).sta.caller = caller ∧
++    lookupS (boardCfg adminW data caller).stor boardAdr 4 = ownerA.toB256 ∧
++    lookupS (boardCfg adminW data caller).stor boardAdr 5 = guardianA.toB256 ∧
++    pwalkH (.avoid 0) codeTries (boardEntry adminW data caller).sta (noExecT codeTries) n
++        (boardCfg adminW data caller) =
++      .halt (exOf (pwalkH (.avoid 0) codeTries (boardEntry adminW data caller).sta
++        (noExecT codeTries) n (boardCfg adminW data caller)))
++
++theorem halt_witness {data : Bytes} {caller : Adr} {sel : B256} {n : Nat}
++    (h : HaltFacts data caller sel n) :
++    ∃ F : Exec.Deriv, FrameShape F code sel ∧ F.sevm.caller = caller ∧
++      F.sevm.currentTarget = boardAdr ∧ F.devm.getStorVal boardAdr 4 = ownerA.toB256 ∧
++      F.devm.getStorVal boardAdr 5 = guardianA.toB256 ∧
++      F.exn = exOf (pwalkH (.avoid 0) codeTries (boardEntry adminW data caller).sta
++        (noExecT codeTries) n (boardCfg adminW data caller)) := by
++  obtain ⟨he, hp, hc, hs, hm, hf, hsel, htgt, hcl, h4, h5, hh⟩ := h
++  obtain ⟨F, hshape, hFs, hstor, hex⟩ :=
++    frame_witness_halt (ps := []) rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ rfl hh
++  have hFs' : F.sevm = (boardEntry adminW data caller).sta := hFs
++  exact ⟨F, hshape, hFs' ▸ hcl, hFs' ▸ htgt, (hstor boardAdr 4).trans h4,
++    (hstor boardAdr 5).trans h5, hex⟩
++
++theorem guardian_pauses : HaltFacts (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA setPausedSelector 214 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries
++      (boardEntry adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA).sta (noExecT codeTries) 214
++      (boardCfg adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem stranger_pauses : HaltFacts (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) keeper setPausedSelector 140 ∧
++    isErr (exOf (pwalkH (.avoid 0) codeTries
++      (boardEntry adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) keeper).sta (noExecT codeTries) 140
++      (boardCfg adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) keeper))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem owner_names_guardian :
++    HaltFacts (call1 [0x8a, 0x0d, 0xac, 0x4a] (0x77 : Nat).toB256) ownerA setGuardianSelector 153 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries
++      (boardEntry adminW (call1 [0x8a, 0x0d, 0xac, 0x4a] (0x77 : Nat).toB256) ownerA).sta
++      (noExecT codeTries) 153
++      (boardCfg adminW (call1 [0x8a, 0x0d, 0xac, 0x4a] (0x77 : Nat).toB256) ownerA))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++theorem owner_names_owner :
++    HaltFacts (call1 [0x13, 0xaf, 0x40, 0x35] (0x77 : Nat).toB256) ownerA setOwnerSelector 169 ∧
++    isOk (exOf (pwalkH (.avoid 0) codeTries
++      (boardEntry adminW (call1 [0x13, 0xaf, 0x40, 0x35] (0x77 : Nat).toB256) ownerA).sta
++      (noExecT codeTries) 169
++      (boardCfg adminW (call1 [0x13, 0xaf, 0x40, 0x35] (0x77 : Nat).toB256) ownerA))) = true := by
++  unfold HaltFacts
++  kernel_rfl_and
++
++/-- **`setPaused_requires_guardian_or_owner`, exercised.**  Every premise holds: the guardian, who
++is not the owner, pauses the board and the call succeeds. -/
++theorem setPaused_requires_guardian_or_owner_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = guardianIn F.sevm F.devm ∧ F.sevm.caller ≠ ownerIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := guardian_pauses
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, htgt, h4, h5, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, ?_, ?_⟩
++  · rw [guardianIn, htgt, h5, hcl]; decide +kernel
++  · rw [ownerIn, htgt, h4, hcl]; decide +kernel
++
++/-- **`setPaused_requires_guardian_or_owner`: the premises are jointly satisfiable.** -/
++theorem setPaused_requires_guardian_or_owner_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setPaused_requires_guardian_or_owner_exercised
++  ⟨F, post, h⟩
++
++/-- A stranger's `setPaused` reverts. -/
++theorem setPaused_by_stranger_reverts :
++    ∃ F : Exec.Deriv,
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setPausedSelector ∧ CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller ≠ guardianIn F.sevm F.devm ∧ F.sevm.caller ≠ ownerIn F.sevm F.devm ∧
++      ∃ e, F.exn = .error e := by
++  obtain ⟨h, herr⟩ := stranger_pauses
++  obtain ⟨F, hshape, hcl, htgt, h4, h5, hex⟩ := halt_witness h
++  obtain ⟨e, he⟩ := error_of_isErr herr
++  refine ⟨F, hshape, ?_, ?_, e, hex.trans he⟩
++  · rw [guardianIn, htgt, h5, hcl]; decide +kernel
++  · rw [ownerIn, htgt, h4, hcl]; decide +kernel
++
++/-- **`setGuardian_requires_owner`, exercised.**  The owner names a guardian; the call succeeds. -/
++theorem setGuardian_requires_owner_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = ownerIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := owner_names_guardian
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, htgt, h4, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, ?_⟩
++  rw [ownerIn, htgt, h4, hcl]; decide +kernel
++
++/-- **`setGuardian_requires_owner`: the premises are jointly satisfiable.** -/
++theorem setGuardian_requires_owner_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setGuardianSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setGuardian_requires_owner_exercised
++  ⟨F, post, h⟩
++
++/-- **`setOwner_requires_owner`, exercised.**  The owner names an owner; the call succeeds. -/
++theorem setOwner_requires_owner_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setOwnerSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = ownerIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := owner_names_owner
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, htgt, h4, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, ?_⟩
++  rw [ownerIn, htgt, h4, hcl]; decide +kernel
++
++/-- **`setOwner_requires_owner`: the premises are jointly satisfiable.** -/
++theorem setOwner_requires_owner_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setOwnerSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setOwner_requires_owner_exercised
++  ⟨F, post, h⟩
++
++def pauseAt : PCfg :=
++  (runSegs codeTries (boardEntry adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA).sta [.walk 154]
++    (boardCfg adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA)).getD
++    (boardCfg adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA)
++
++def pauseNext : PCfg :=
++  cfgOr pauseAt (pstepH (.avoid 0) codeTries
++    (boardEntry adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA).sta pauseAt)
++
++theorem pause_write_facts :
++    runSegs codeTries (boardEntry adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA).sta
++        [.walk 154] (boardCfg adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA) = some pauseAt ∧
++      decodeT 15 codeTries.bytes pauseAt.pc = some (.next (.reg .sstore)) ∧
++      pstepH (.avoid 0) codeTries
++          (boardEntry adminW (call1 [0x16, 0xc3, 0x8b, 0x3c] 1) guardianA).sta pauseAt =
++        .cont pauseNext ∧
++      pauseAt.devm.stack = 5 :: pauseAt.devm.stack.tail.head! :: pauseAt.devm.stack.tail.tail := by
++  kernel_rfl_and
++
++/-- **`pausedWord_writes_posts`, exercised.**  Every premise holds: the guardian's `setPaused` writes
++slot 5, and the frame is a `setPaused` call. -/
++theorem pausedWord_writes_posts_exercised :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = 5) ∧
++      Sevm.selector root.sevm = setPausedSelector := by
++  obtain ⟨h, -⟩ := guardian_pauses
++  obtain ⟨he, hp, hc, hs, hm, hf, hsel, -, -, -, -, -⟩ := h
++  obtain ⟨hsegs, hdec, hstep, hst⟩ := pause_write_facts
++  obtain ⟨R, N, w, ⟨hpc, hcode, -, -, hsel', hfork⟩, -, hRN, hfound, hk, -⟩ :=
++    sstore_witness rfl he ⟨hp, hc, hs, hm, hf, hsel⟩ hsegs hdec hstep hst
++  exact ⟨R, N, w, ⟨hpc, hcode, hfork, hRN, hfound, hk⟩, hsel'⟩
++
++/-- **`pausedWord_writes_posts`: the premises are jointly satisfiable.** -/
++theorem pausedWord_writes_posts_satisfiable :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = 5 :=
++  let ⟨root, node, write, h, _⟩ := pausedWord_writes_posts_exercised
++  ⟨root, node, write, h⟩
++
++def signerData : Bytes := call1 [0xde, 0x75, 0x9c, 0xe4] (0x5151 : Nat).toB256
++
++def signerSegs : List Seg := [.walk 123, .call (decisionsChild 20)]
++
++def signerRun : PCfg :=
++  (runSegs codeTries (boardEntry adminW signerData admin).sta signerSegs
++    (boardCfg adminW signerData admin)).getD (boardCfg adminW signerData admin)
++
++theorem admin_sets_signer :
++    V370.HaltFacts adminW signerData setVerdictSignerSelector signerSegs signerRun 124 admin := by
++  unfold V370.HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`setVerdictSigner_requires_admin`, exercised.**  Every premise holds: the admin sets the
++verdict signer and the call succeeds. -/
++theorem setVerdictSigner_requires_admin_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setVerdictSignerSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = admin := by
++  obtain ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, -, -, hex, -, -⟩ :=
++    V370.halt_witness admin_sets_signer
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex, hfork⟩, ?_⟩
++  rw [hFs]; decide +kernel
++
++/-- **`setVerdictSigner_requires_admin`: the premises are jointly satisfiable.** -/
++theorem setVerdictSigner_requires_admin_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setVerdictSignerSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setVerdictSigner_requires_admin_exercised
++  ⟨F, post, h⟩
++
++def signerAt : PCfg :=
++  (runSegs codeTries (boardEntry adminW signerData admin).sta (signerSegs ++ [.walk 112])
++    (boardCfg adminW signerData admin)).getD (boardCfg adminW signerData admin)
++
++def signerNext : PCfg :=
++  cfgOr signerAt (pstepH (.avoid 0) codeTries (boardEntry adminW signerData admin).sta signerAt)
++
++theorem signer_write_facts :
++    runSegs codeTries (boardEntry adminW signerData admin).sta (signerSegs ++ [.walk 112])
++        (boardCfg adminW signerData admin) = some signerAt ∧
++      decodeT 15 codeTries.bytes signerAt.pc = some (.next (.reg .sstore)) ∧
++      pstepH (.avoid 0) codeTries (boardEntry adminW signerData admin).sta signerAt =
++        .cont signerNext ∧
++      signerAt.devm.stack = 15 :: signerAt.devm.stack.tail.head! :: signerAt.devm.stack.tail.tail := by
++  kernel_rfl_and
++
++/-- **`verdictSignerWord_writes`, exercised.**  Every premise holds: the admin's
++`setVerdictSigner` writes slot 15, and the frame is a `setVerdictSigner` call. -/
++theorem verdictSignerWord_writes_exercised :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = 15) ∧
++      Sevm.selector root.sevm = setVerdictSignerSelector := by
++  obtain ⟨⟨he, hshape, -⟩, -, -⟩ := admin_sets_signer
++  obtain ⟨hsegs, hdec, hstep, hst⟩ := signer_write_facts
++  obtain ⟨R, N, w, ⟨hpc, hcode, -, -, hsel', hfork⟩, -, hRN, hfound, hk, -⟩ :=
++    sstore_witness rfl he hshape hsegs hdec hstep hst
++  exact ⟨R, N, w, ⟨hpc, hcode, hfork, hRN, hfound, hk⟩, hsel'⟩
++
++/-- **`verdictSignerWord_writes`: the premises are jointly satisfiable.** -/
++theorem verdictSignerWord_writes_satisfiable :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = 15 :=
++  let ⟨root, node, write, h, _⟩ := verdictSignerWord_writes_exercised
++  ⟨root, node, write, h⟩
++
++end Blanc.Lift.BrainChain.Witness.V370.Guards
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Lemmas.lean b/Blanc/Lift/BrainChain/Witness/V370/Lemmas.lean
+new file mode 100644
+index 0000000..e0174f9
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Lemmas.lean
+@@ -0,0 +1,505 @@
++import Blanc.Lift.BrainChain.Witness.V370.Finalize
++import Blanc.Lift.BrainChain.Witness.V370.Rule
++import Blanc.Lift.BrainChain.Witness.Lifted
++import Blanc.Lift.BrainChain.V370.Board.Pay
++import Blanc.Lift.BrainChain.V370.Board.PaySettle
++import Blanc.Lift.BrainChain.V370.Board.FinalizePay
++import Blanc.Lift.BrainChain.V370.Board.RuleWalk
++import Blanc.Lift.BrainChain.V370.Board.RulingLog
++
++/-!
++# The board's helpers, entered as a real call enters them
++
++Each helper theorem is generic in the step relation `P` and starts from a machine
++`St b stack M G` at the helper's entry.  The witnesses take `P := ShortRun` (a step of Jaune's
++semantics whose return data is shorter than `2 ^ 200` bytes) and the machine the board's frame is
++in when a finalize or a ruling reaches the helper: the frame is walked to the helper's first
++byte, and the lifted program is walked from there to the helper's external call or to its
++return.
++
++* safe transfer (entry 169), in the graded finalize: the `CALL` paying the payee 1000 tokens, and
++  the return;
++* settlement (entry 136), in the graded finalize: the `CALL` paying the payee; and with a refund,
++  in a finalize of an Open task: the `CALL` refunding the poster;
++* appeal bond (entry 143), in the appealed finalize: the `CALL` paying the appellant 100 tokens,
++  and the return;
++* the ruling's DecisionLog reads (entry 190), in a ruling: the first `STATICCALL`, and the
++  return.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Board
++open Blanc.Lift.BrainChain.Witness
++
++theorem st_self (d : Devm) : St d d.stack d.memory d.gasLeft = d := rfl
++
++theorem reads_self (M : Mem) : Mem.Reads M M.data.toList := fun i => by
++  rcases M with ⟨⟨l⟩, n⟩
++  simp only [Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD, List.getElem?_toArray]
++
++theorem ptrInv_of {M : Mem} {p : B256} (hw : decide (M.data.size ≤ M.size) = true)
++    (hp : M.data.toList.sliceD 64 32 0 = p.toBytes) : PtrInv M p :=
++  ⟨M.data.toList, reads_self M, (of_decide_eq_true hw : M.data.size ≤ M.size), hp⟩
++
++theorem shortRun_project {s : Sevm} {d d' : Devm} {i : Ninst} (h : ShortRun s d i d') :
++    Ninst.Run s d i d' := h.run
++
++theorem shortRun_rep {s : Sevm} {d d' : Devm} {x : Xinst} (h : ShortRun s d (.exec x) d') :
++    d'.returnData.length < 2 ^ 200 := h.short
++
++def isCallF : SFunc → Bool
++  | .next (.exec .call) _ => true
++  | _ => false
++
++def isStaticF : SFunc → Bool
++  | .next (.exec .staticcall) _ => true
++  | _ => false
++
++theorem call_of_isCallF {f : SFunc} (h : isCallF f = true) : ∃ g, f = .next (.exec .call) g := by
++  unfold isCallF at h
++  split at h
++  · exact ⟨_, rfl⟩
++  · cases h
++
++theorem static_of_isStaticF {f : SFunc} (h : isStaticF f = true) :
++    ∃ g, f = .next (.exec .staticcall) g := by
++  unfold isStaticF at h
++  split at h
++  · exact ⟨_, rfl⟩
++  · cases h
++
++theorem cconf_call {c : Cfg} (h : isCallF c.f = true) :
++    AtExec (cconf c) ∧ ∃ f, (cconf c).f = .next (.exec .call) f := by
++  obtain ⟨g, hg⟩ := call_of_isCallF h
++  exact ⟨⟨.call, g, hg⟩, g, hg⟩
++
++theorem cconf_static {c : Cfg} (h : isStaticF c.f = true) :
++    AtExec (cconf c) ∧ ∃ f, (cconf c).f = .next (.exec .staticcall) f := by
++  obtain ⟨g, hg⟩ := static_of_isStaticF h
++  exact ⟨⟨.staticcall, g, hg⟩, g, hg⟩
++
++theorem cconf_transfer {c : Cfg} {tok dst v : B256} (h : transferCheck c.devm tok dst v = true) :
++    TransferAt (cconf c).d tok dst v := transferAt_of_check h
++
++/-- What the kernel checks of a board frame walked to the configuration `c`. -/
++def HelperFacts (W : List ((Adr × B256) × B256)) (data : Bytes) (pre : List Seg) (c : PCfg) :
++    Prop :=
++  frameEnterS (Frame.ofCall (boardMsg W data)) (acctShadowOf accts) = .run (boardEntry W data) ∧
++    (boardEntry W data).sta.code = code ∧ (boardEntry W data).sta.benvStat.fork = .prague ∧
++    runSegs codeTries (boardEntry W data).sta pre (boardCfg W data) = some c ∧
++    decide (c.devm.memory.data.size ≤ c.devm.memory.size) = true
++
++/-- The lifted program walked from the frame's machine at `c`, entering `f` with nothing pending. -/
++theorem helper_reach {W : List ((Adr × B256) × B256)} {data : Bytes} {pre : List Seg} {c : PCfg}
++    (h : HelperFacts W data pre c) {f : SFunc} {ls : List LSeg} {c' : Cfg}
++    (hl : lsegs cert.prog (boardEntry W data).sta ls (c.cfg f) = some c') :
++    Reach ShortRun cert.prog (boardEntry W data).sta ⟨c.devm, f, []⟩ (cconf c') ∧
++      CoveredFork (boardEntry W data).sta.benvStat.fork ∧ Mem.Wf c.devm.memory := by
++  obtain ⟨he, hc, hf, hsegs, hw⟩ := h
++  have hag := (runSegs_sound hc pre _ c hsegs (root_agree rfl he)).1
++  exact ⟨(lsegs_sound ls (c.cfg f) c' hl (hag.cfg f)).1, hf ▸ .prague,
++    (of_decide_eq_true hw : c.devm.memory.data.size ≤ c.devm.memory.size)⟩
++
++/-! ## Safe transfer (entry 169) -/
++
++def transferPre : List Seg := [.walk 530]
++
++def transferAt : PCfg :=
++  (runSegs codeTries (boardEntry gradedW (finalizeData 1)).sta transferPre
++    (boardCfg gradedW (finalizeData 1))).getD (boardCfg gradedW (finalizeData 1))
++
++def transferCall : Cfg :=
++  (lsegs cert.prog (boardEntry gradedW (finalizeData 1)).sta [.walk 211]
++    (transferAt.cfg t_4364_c169)).getD (transferAt.cfg t_4364_c169)
++
++def transferEnd : Cfg :=
++  (lsegs cert.prog (boardEntry gradedW (finalizeData 1)).sta [.walk 211, .call tokenChild, .walk 168]
++    (transferAt.cfg t_4364_c169)).getD (transferAt.cfg t_4364_c169)
++
++theorem transfer_facts :
++    HelperFacts gradedW (finalizeData 1) transferPre transferAt ∧
++      transferAt.devm.stack = 1000 :: payee.toB256 :: tokenWord :: 0x3066 ::
++        transferAt.devm.stack.drop 4 ∧
++      transferAt.devm.memory.data.toList.sliceD 64 32 0 = (0x80 : B256).toBytes ∧
++      lsegs cert.prog (boardEntry gradedW (finalizeData 1)).sta [.walk 211]
++        (transferAt.cfg t_4364_c169) = some transferCall ∧
++      isCallF transferCall.f = true ∧
++      transferCheck transferCall.devm tokenWord payee.toB256 1000 = true ∧
++      lsegs cert.prog (boardEntry gradedW (finalizeData 1)).sta
++        [.walk 211, .call tokenChild, .walk 168] (transferAt.cfg t_4364_c169) = some transferEnd ∧
++      (lret transferEnd).isSome = true := by
++  unfold HelperFacts
++  kernel_rfl_and
++
++/-- The board's machine at entry 169 in the graded finalize, as `St b stack M G`. -/
++theorem transfer_entry :
++    St transferAt.devm (1000 :: payee.toB256 :: tokenWord :: 0x3066 :: transferAt.devm.stack.drop 4)
++      transferAt.devm.memory transferAt.devm.gasLeft = transferAt.devm := by
++  obtain ⟨-, hst, -⟩ := transfer_facts
++  rw [← hst]; exact st_self _
++
++/-- **`safeTransfer_call`, exercised.**  Every premise holds with `P := ShortRun`: from the
++board's machine at entry 169 in the graded finalize, the walk reaches the `CALL` that pays the
++payee 1000 tokens. -/
++theorem safeTransfer_call_exercised :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (I : Bytes) (G : Nat) (v tw kw ρ p : B256)
++      (S : List B256) (T : Conf),
++      (Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧ 96 ≤ p.toNat ∧
++        p.toNat + 0x200 < 2 ^ 256 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_4364_c169, []⟩ T ∧
++        AtExec T) ∧
++      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord payee.toB256 1000 := by
++  obtain ⟨hF, -, hp, hl, hcall, htr, -⟩ := transfer_facts
++  obtain ⟨reach, -, hw⟩ := helper_reach hF hl
++  obtain ⟨hT, hcl⟩ := cconf_call hcall
++  refine ⟨_, transferAt.devm, transferAt.devm.memory, transferAt.devm.memory.data.toList,
++    transferAt.devm.gasLeft, 1000, payee.toB256, tokenWord, 0x3066, 0x80,
++    transferAt.devm.stack.drop 4, cconf transferCall,
++    ⟨reads_self _, hw, hp, by decide +kernel, by decide +kernel, by rw [transfer_entry]; exact reach,
++      hT⟩, hcl, cconf_transfer htr⟩
++
++/-- **`safeTransfer_call`: the premises are jointly satisfiable.** -/
++theorem safeTransfer_call_satisfiable :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (I : Bytes) (G : Nat) (v tw kw ρ p : B256)
++      (S : List B256) (T : Conf),
++      Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧ 96 ≤ p.toNat ∧
++        p.toNat + 0x200 < 2 ^ 256 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (v :: tw :: kw :: ρ :: S) M G, t_4364_c169, []⟩ T ∧
++        AtExec T :=
++  let ⟨sevm, b, M, I, G, v, tw, kw, ρ, p, S, T, h, _⟩ := safeTransfer_call_exercised
++  ⟨sevm, b, M, I, G, v, tw, kw, ρ, p, S, T, h⟩
++
++/-- **`safeTransfer_returned`, exercised.**  Every premise holds with `P := ShortRun`: from the
++board's machine at entry 169 in the graded finalize, the helper pays the payee and returns. -/
++theorem safeTransfer_returned_exercised :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (I : Bytes) (G : Nat) (v tw kw ρ p : B256)
++      (S : List B256) (D : Devm),
++      CoveredFork sevm.benvStat.fork ∧
++      (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
++      Mem.Reads M I ∧ Mem.Wf M ∧ I.sliceD 64 32 0 = p.toBytes ∧ 96 ≤ p.toNat ∧
++      p.toNat + 2 ^ 201 + 0x200 < 2 ^ 256 ∧
++      SFunc.RunP ShortRun cert.prog sevm (St b (v :: tw :: kw :: ρ :: S) M G) t_4364_c169
++        (.returned D) := by
++  obtain ⟨hF, -, hp, -, -, -, hl, hret⟩ := transfer_facts
++  obtain ⟨reach, hfork, hw⟩ := helper_reach hF hl
++  obtain ⟨D, hD⟩ := Option.isSome_iff_exists.mp hret
++  refine ⟨_, transferAt.devm, transferAt.devm.memory, transferAt.devm.memory.data.toList,
++    transferAt.devm.gasLeft, 1000, payee.toB256, tokenWord, 0x3066, 0x80,
++    transferAt.devm.stack.drop 4, D, hfork, shortRun_rep, reads_self _, hw, hp, by decide +kernel,
++    by decide +kernel, ?_⟩
++  rw [transfer_entry]
++  exact runP_returned reach hD
++
++/-! ## Settlement (entry 136) -/
++
++def settlePre : List Seg := [.walk 335]
++
++def settleAt : PCfg :=
++  (runSegs codeTries (boardEntry gradedW (finalizeData 1)).sta settlePre
++    (boardCfg gradedW (finalizeData 1))).getD (boardCfg gradedW (finalizeData 1))
++
++def settleCall : Cfg :=
++  (lsegs cert.prog (boardEntry gradedW (finalizeData 1)).sta
++    [.walk 406] (settleAt.cfg t_2e60_c136)).getD
++    (settleAt.cfg t_2e60_c136)
++
++theorem settle_facts :
++    HelperFacts gradedW (finalizeData 1) settlePre settleAt ∧
++      settleAt.devm.stack = 3 :: 1 :: taskSlot 1 :: 1 :: 0xad0 :: settleAt.devm.stack.drop 5 ∧
++      settleAt.devm.memory.data.toList.sliceD 64 32 0 = (0x80 : B256).toBytes ∧
++      lsegs cert.prog (boardEntry gradedW (finalizeData 1)).sta
++        [.walk 406] (settleAt.cfg t_2e60_c136) = some settleCall ∧
++      isCallF settleCall.f = true ∧
++      transferCheck settleCall.devm tokenWord payee.toB256 1000 = true := by
++  unfold HelperFacts
++  kernel_rfl_and
++
++theorem settle_entry :
++    St settleAt.devm (3 :: 1 :: taskSlot 1 :: 1 :: 0xad0 :: settleAt.devm.stack.drop 5)
++      settleAt.devm.memory settleAt.devm.gasLeft = settleAt.devm := by
++  obtain ⟨-, hst, -⟩ := settle_facts
++  rw [← hst]; exact st_self _
++
++/-- **`settle_pay`, exercised.**  Every premise holds with `P := ShortRun`, nothing pending and
++`E` the finalize's exec-free set: from the board's machine at entry 136 in the graded finalize,
++the walk reaches the `CALL` that pays the payee 1000 tokens. -/
++theorem settle_pay_exercised :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 pay base id ρ p : B256) (S : List B256)
++      (K : List SFunc) (E : List Nat) (T : Conf),
++      (CoveredFork sevm.benvStat.fork ∧
++        (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
++        (∀ {d d' : Devm}, ShortRun sevm d (.exec .staticcall) d' →
++          d'.returnData.length < 2 ^ 200) ∧
++        ExecFreeSet cert.prog E = true ∧ (∀ k ∈ [218, 199, 6, 40, 167, 168, 171, 60], k ∈ E) ∧
++        (∀ s ∈ K, s.execFreeIn E = true) ∧ PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
++        pay ≠ 0 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2e60_c136, K⟩
++          T ∧
++        AtExec T) ∧
++      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord payee.toB256 1000 := by
++  obtain ⟨hF, -, hp, hl, hcall, htr⟩ := settle_facts
++  obtain ⟨reach, hfork, -⟩ := helper_reach hF hl
++  obtain ⟨hT, hcl⟩ := cconf_call hcall
++  refine ⟨_, settleAt.devm, settleAt.devm.memory, settleAt.devm.gasLeft, 3, 1, taskSlot 1, 1,
++    0xad0, 0x80, settleAt.devm.stack.drop 5, [], payE, cconf settleCall,
++    ⟨hfork, shortRun_rep, shortRun_rep, payE_ok, by decide, fun s hs => (by cases hs),
++      ptrInv_of hF.2.2.2.2 hp, by decide +kernel, by decide +kernel, by decide +kernel,
++      by rw [settle_entry]; exact reach, hT⟩, hcl, cconf_transfer htr⟩
++
++/-- **`settle_pay`: the premises are jointly satisfiable.** -/
++theorem settle_pay_satisfiable :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 pay base id ρ p : B256) (S : List B256)
++      (K : List SFunc) (E : List Nat) (T : Conf),
++      CoveredFork sevm.benvStat.fork ∧
++        (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
++        (∀ {d d' : Devm}, ShortRun sevm d (.exec .staticcall) d' →
++          d'.returnData.length < 2 ^ 200) ∧
++        ExecFreeSet cert.prog E = true ∧ (∀ k ∈ [218, 199, 6, 40, 167, 168, 171, 60], k ∈ E) ∧
++        (∀ s ∈ K, s.execFreeIn E = true) ∧ PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
++        pay ≠ 0 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (a0 :: pay :: base :: id :: ρ :: S) M G, t_2e60_c136, K⟩
++          T ∧
++        AtExec T :=
++  let ⟨sevm, b, M, G, a0, pay, base, id, ρ, p, S, K, E, T, h, _⟩ := settle_pay_exercised
++  ⟨sevm, b, M, G, a0, pay, base, id, ρ, p, S, K, E, T, h⟩
++
++/-! ## Settlement with refund (entry 136) -/
++
++def refundPre : List Seg := [.walk 182]
++
++def refundAt : PCfg :=
++  (runSegs codeTries (boardEntry refund1W (finalizeData 1)).sta refundPre
++    (boardCfg refund1W (finalizeData 1))).getD (boardCfg refund1W (finalizeData 1))
++
++def refundCall : Cfg :=
++  (lsegs cert.prog (boardEntry refund1W (finalizeData 1)).sta
++    [.walk 293] (refundAt.cfg t_2e60_c136)).getD
++    (refundAt.cfg t_2e60_c136)
++
++theorem refund_facts :
++    HelperFacts refund1W (finalizeData 1) refundPre refundAt ∧
++      refundAt.devm.stack = 0 :: 0 :: taskSlot 1 :: 1 :: 0xad0 :: refundAt.devm.stack.drop 5 ∧
++      refundAt.devm.memory.data.toList.sliceD 64 32 0 = (0x80 : B256).toBytes ∧
++      lsegs cert.prog (boardEntry refund1W (finalizeData 1)).sta
++        [.walk 293] (refundAt.cfg t_2e60_c136) = some refundCall ∧
++      isCallF refundCall.f = true ∧
++      transferCheck refundCall.devm tokenWord poster.toB256 1000 = true := by
++  unfold HelperFacts
++  kernel_rfl_and
++
++theorem refund_entry :
++    St refundAt.devm (0 :: 0 :: taskSlot 1 :: 1 :: 0xad0 :: refundAt.devm.stack.drop 5)
++      refundAt.devm.memory refundAt.devm.gasLeft = refundAt.devm := by
++  obtain ⟨-, hst, -⟩ := refund_facts
++  rw [← hst]; exact st_self _
++
++/-- **`settle_refund`, exercised.**  Every premise holds with `P := ShortRun`, nothing pending and
++`E` the refund's exec-free set: from the board's machine at entry 136 in a finalize of an Open
++task, the walk reaches the `CALL` that refunds the poster 1000 tokens. -/
++theorem settle_refund_exercised :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 base id ρ p : B256) (S : List B256)
++      (K : List SFunc) (E : List Nat) (T : Conf),
++      (CoveredFork sevm.benvStat.fork ∧ ExecFreeSet cert.prog E = true ∧
++        (∀ k ∈ [170, 218, 199, 6, 40], k ∈ E) ∧ (∀ s ∈ K, s.execFreeIn E = true) ∧
++        PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (a0 :: 0 :: base :: id :: ρ :: S) M G, t_2e60_c136, K⟩ T ∧
++        AtExec T) ∧
++      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord poster.toB256 1000 := by
++  obtain ⟨hF, -, hp, hl, hcall, htr⟩ := refund_facts
++  obtain ⟨reach, hfork, -⟩ := helper_reach hF hl
++  obtain ⟨hT, hcl⟩ := cconf_call hcall
++  refine ⟨_, refundAt.devm, refundAt.devm.memory, refundAt.devm.gasLeft, 0, taskSlot 1, 1,
++    0xad0, 0x80, refundAt.devm.stack.drop 5, [], refundE, cconf refundCall,
++    ⟨hfork, refundE_ok, by decide, fun s hs => (by cases hs), ptrInv_of hF.2.2.2.2 hp,
++      by decide +kernel, by decide +kernel, by rw [refund_entry]; exact reach, hT⟩, hcl,
++    cconf_transfer htr⟩
++
++/-- **`settle_refund`: the premises are jointly satisfiable.** -/
++theorem settle_refund_satisfiable :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (a0 base id ρ p : B256) (S : List B256)
++      (K : List SFunc) (E : List Nat) (T : Conf),
++      CoveredFork sevm.benvStat.fork ∧ ExecFreeSet cert.prog E = true ∧
++        (∀ k ∈ [170, 218, 199, 6, 40], k ∈ E) ∧ (∀ s ∈ K, s.execFreeIn E = true) ∧
++        PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 160 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (a0 :: 0 :: base :: id :: ρ :: S) M G, t_2e60_c136, K⟩ T ∧
++        AtExec T :=
++  let ⟨sevm, b, M, G, a0, base, id, ρ, p, S, K, E, T, h, _⟩ := settle_refund_exercised
++  ⟨sevm, b, M, G, a0, base, id, ρ, p, S, K, E, T, h⟩
++
++/-! ## Appeal bond (entry 143) -/
++
++def bondPre : List Seg := [.walk 414]
++
++def bondAt : PCfg :=
++  (runSegs codeTries (boardEntry appealedW (finalizeData 1)).sta bondPre
++    (boardCfg appealedW (finalizeData 1))).getD (boardCfg appealedW (finalizeData 1))
++
++def bondCall : Cfg :=
++  (lsegs cert.prog (boardEntry appealedW (finalizeData 1)).sta [.walk 249]
++    (bondAt.cfg t_323b_c143)).getD (bondAt.cfg t_323b_c143)
++
++def bondEnd : Cfg :=
++  (lsegs cert.prog (boardEntry appealedW (finalizeData 1)).sta [.walk 249, .call tokenChild, .walk 211]
++    (bondAt.cfg t_323b_c143)).getD (bondAt.cfg t_323b_c143)
++
++theorem bond_facts :
++    HelperFacts appealedW (finalizeData 1) bondPre bondAt ∧
++      bondAt.devm.stack = 0 :: mapSlot 1 12 :: taskSlot 1 :: 1 :: 0xc7d :: bondAt.devm.stack.drop 5 ∧
++      bondAt.devm.memory.data.toList.sliceD 64 32 0 = (0x80 : B256).toBytes ∧
++      lsegs cert.prog (boardEntry appealedW (finalizeData 1)).sta [.walk 249]
++        (bondAt.cfg t_323b_c143) = some bondCall ∧
++      isCallF bondCall.f = true ∧
++      transferCheck bondCall.devm tokenWord appellant.toB256 100 = true ∧
++      lsegs cert.prog (boardEntry appealedW (finalizeData 1)).sta
++        [.walk 249, .call tokenChild, .walk 211] (bondAt.cfg t_323b_c143) = some bondEnd ∧
++      (lret bondEnd).isSome = true := by
++  unfold HelperFacts
++  kernel_rfl_and
++
++theorem bond_entry :
++    St bondAt.devm (0 :: mapSlot 1 12 :: taskSlot 1 :: 1 :: 0xc7d :: bondAt.devm.stack.drop 5)
++      bondAt.devm.memory bondAt.devm.gasLeft = bondAt.devm := by
++  obtain ⟨-, hst, -⟩ := bond_facts
++  rw [← hst]; exact st_self _
++
++/-- **`bond114_call` and `bond114_gen_call`, exercised.**  Every premise holds with
++`P := ShortRun` (first argument 0, which both theorems allow): from the board's machine at entry
++114 in the appealed finalize, the walk reaches the `CALL` that pays the appellant 100 tokens. -/
++theorem bond114_call_exercised :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (T : Conf) (a base id ρ q : B256),
++      (CoveredFork sevm.benvStat.fork ∧ PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 0x200 < 2 ^ 256 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (0 :: a :: base :: id :: ρ :: S) M G, t_323b_c143, []⟩
++          T ∧
++        AtExec T) ∧
++      (∃ f, T.f = .next (.exec .call) f) ∧ TransferAt T.d tokenWord appellant.toB256 100 := by
++  obtain ⟨hF, -, hp, hl, hcall, htr, -⟩ := bond_facts
++  obtain ⟨reach, hfork, -⟩ := helper_reach hF hl
++  obtain ⟨hT, hcl⟩ := cconf_call hcall
++  refine ⟨_, bondAt.devm, bondAt.devm.memory, bondAt.devm.gasLeft, bondAt.devm.stack.drop 5,
++    cconf bondCall, mapSlot 1 12, taskSlot 1, 1, 0xc7d, 0x80,
++    ⟨hfork, ptrInv_of hF.2.2.2.2 hp, by decide +kernel, by decide +kernel, by rw [bond_entry]; exact reach,
++      hT⟩, hcl, cconf_transfer htr⟩
++
++/-- **`bond114_call` and `bond114_gen_call`: the premises are jointly satisfiable.** -/
++theorem bond114_call_satisfiable :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (T : Conf) (a base id ρ q : B256),
++      CoveredFork sevm.benvStat.fork ∧ PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 0x200 < 2 ^ 256 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (0 :: a :: base :: id :: ρ :: S) M G, t_323b_c143, []⟩
++          T ∧
++        AtExec T :=
++  let ⟨sevm, b, M, G, S, T, a, base, id, ρ, q, h, _⟩ := bond114_call_exercised
++  ⟨sevm, b, M, G, S, T, a, base, id, ρ, q, h⟩
++
++/-- **`bond114_gen_call`: the premises are jointly satisfiable** (first argument 0). -/
++theorem bond114_gen_call_satisfiable :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (T : Conf)
++      (x a base id ρ q : B256),
++      CoveredFork sevm.benvStat.fork ∧ PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 0x200 < 2 ^ 256 ∧
++        Reach ShortRun cert.prog sevm ⟨St b (x :: a :: base :: id :: ρ :: S) M G, t_323b_c143, []⟩
++          T ∧
++        AtExec T :=
++  let ⟨sevm, b, M, G, S, T, a, base, id, ρ, q, h⟩ := bond114_call_satisfiable
++  ⟨sevm, b, M, G, S, T, 0, a, base, id, ρ, q, h⟩
++
++/-- **`bond114_gen_returned`, exercised.**  Every premise holds with `P := ShortRun`: from the
++board's machine at entry 143 in the appealed finalize, the helper pays the appellant and
++returns. -/
++theorem bond114_gen_returned_exercised :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (x a base id ρ q : B256)
++      (D : Devm),
++      CoveredFork sevm.benvStat.fork ∧
++      (∀ {d d' : Devm}, ShortRun sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200) ∧
++      PtrInv M q ∧ 96 ≤ q.toNat ∧ q.toNat + 2 ^ 201 + 0x200 < 2 ^ 256 ∧
++      SFunc.RunP ShortRun cert.prog sevm (St b (x :: a :: base :: id :: ρ :: S) M G) t_323b_c143
++        (.returned D) := by
++  obtain ⟨hF, -, hp, -, -, -, hl, hret⟩ := bond_facts
++  obtain ⟨reach, hfork, -⟩ := helper_reach hF hl
++  obtain ⟨D, hD⟩ := Option.isSome_iff_exists.mp hret
++  refine ⟨_, bondAt.devm, bondAt.devm.memory, bondAt.devm.gasLeft, bondAt.devm.stack.drop 5, 0,
++    mapSlot 1 12, taskSlot 1, 1, 0xc7d, 0x80, D, hfork, shortRun_rep, ptrInv_of hF.2.2.2.2 hp,
++    by decide +kernel, by decide +kernel, ?_⟩
++  rw [bond_entry]
++  exact runP_returned reach hD
++
++/-! ## The ruling's DecisionLog reads (entry 190) -/
++
++def readsPre : List Seg := [.walk 361]
++
++def readsAt : PCfg :=
++  (runSegs codeTries (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta readsPre
++    (boardCfg ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56]))).getD
++    (boardCfg ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56]))
++
++def readsFirst : Cfg :=
++  (lsegs cert.prog (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta [.walk 72]
++    (readsAt.cfg t_388b_c190)).getD (readsAt.cfg t_388b_c190)
++
++def readsSegs : List LSeg :=
++  [.walk 72, .call (decisionsChild 15), .walk 141, .call (decisionsChild 42), .walk 339,
++   .call (decisionsChild 29), .walk 82]
++
++def readsEnd : Cfg :=
++  (lsegs cert.prog (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta readsSegs
++    (readsAt.cfg t_388b_c190)).getD (readsAt.cfg t_388b_c190)
++
++theorem reads_facts :
++    HelperFacts ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56]) readsPre readsAt ∧
++      readsAt.devm.stack = (time0 - 100 : Nat).toB256 :: 1 :: 3 :: 7 :: 0x1682 ::
++        readsAt.devm.stack.drop 5 ∧
++      readsAt.devm.memory.data.toList.sliceD 64 32 0 = (0x80 : B256).toBytes ∧
++      lsegs cert.prog (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta [.walk 72]
++        (readsAt.cfg t_388b_c190) = some readsFirst ∧
++      isStaticF readsFirst.f = true ∧
++      lsegs cert.prog (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta readsSegs
++        (readsAt.cfg t_388b_c190) = some readsEnd ∧
++      (lret readsEnd).isSome = true := by
++  unfold HelperFacts
++  kernel_rfl_and
++
++theorem reads_entry :
++    St readsAt.devm ((time0 - 100 : Nat).toB256 :: 1 :: 3 :: 7 :: 0x1682 :: readsAt.devm.stack.drop 5)
++      readsAt.devm.memory readsAt.devm.gasLeft = readsAt.devm := by
++  obtain ⟨-, hst, -⟩ := reads_facts
++  rw [← hst]; exact st_self _
++
++/-- **`req148_inside`, exercised.**  The premises hold with `P := ShortRun`: from the board's
++machine at entry 190 in a ruling, the walk reaches the `STATICCALL` that reads the DecisionLog. -/
++theorem req148_inside_exercised :
++    ∃ (sevm : Sevm) (d : Devm) (T : Conf),
++      (Reach ShortRun cert.prog sevm ⟨d, t_388b_c190, []⟩ T ∧ AtExec T) ∧
++        ∃ f, T.f = .next (.exec .staticcall) f := by
++  obtain ⟨hF, -, -, hl, hst, -⟩ := reads_facts
++  obtain ⟨reach, -, -⟩ := helper_reach hF hl
++  obtain ⟨hT, hcl⟩ := cconf_static hst
++  exact ⟨_, _, _, ⟨reach, hT⟩, hcl⟩
++
++/-- **`req148_inside`: the premises are jointly satisfiable.** -/
++theorem req148_inside_satisfiable :
++    ∃ (sevm : Sevm) (d : Devm) (T : Conf),
++      Reach ShortRun cert.prog sevm ⟨d, t_388b_c190, []⟩ T ∧ AtExec T :=
++  let ⟨sevm, d, T, h, _⟩ := req148_inside_exercised
++  ⟨sevm, d, T, h⟩
++
++/-- **`req148_returned` and `req148F_returned`, exercised.**  Every premise holds with
++`P := ShortRun`: from the board's machine at entry 190 in a ruling, the helper reads the
++DecisionLog three times and returns. -/
++theorem req148_returned_exercised :
++    ∃ (sevm : Sevm) (b : Devm) (M : Mem) (G : Nat) (S : List B256) (D : Devm)
++      (x0 x1 x2 x3 ρ p : B256),
++      CoveredFork sevm.benvStat.fork ∧
++      (∀ {d d' : Devm}, ShortRun sevm d (.exec .staticcall) d' →
++        d'.returnData.length < 2 ^ 200) ∧
++      PtrInv M p ∧ 96 ≤ p.toNat ∧ p.toNat < 2 ^ 239 ∧
++      SFunc.RunP ShortRun cert.prog sevm (St b (x0 :: x1 :: x2 :: x3 :: ρ :: S) M G) t_388b_c190
++        (.returned D) := by
++  obtain ⟨hF, -, hp, -, -, hl, hret⟩ := reads_facts
++  obtain ⟨reach, hfork, -⟩ := helper_reach hF hl
++  obtain ⟨D, hD⟩ := Option.isSome_iff_exists.mp hret
++  refine ⟨_, readsAt.devm, readsAt.devm.memory, readsAt.devm.gasLeft, readsAt.devm.stack.drop 5,
++    D, (time0 - 100 : Nat).toB256, 1, 3, 7, 0x1682, 0x80, hfork, shortRun_rep,
++    ptrInv_of hF.2.2.2.2 hp, by decide +kernel, by decide +kernel, ?_⟩
++  rw [reads_entry]
++  exact runP_returned reach hD
++
++end Blanc.Lift.BrainChain.Witness.V370
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Log.lean b/Blanc/Lift/BrainChain/Witness/V370/Log.lean
+new file mode 100644
+index 0000000..f0ebafe
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Log.lean
+@@ -0,0 +1,225 @@
++import Blanc.Lift.BrainChain.Witness.World
++import Blanc.Lift.BrainChain.Log.CheckTries
++import Blanc.Lift.BrainChain.Log.Guards
++import Blanc.Lift.BrainChain.Log.Writes
++
++/-!
++# DecisionLog 3.7.0: runs that succeed
++
++The log carries its deployed code, its owner in slot 0, the brain in slot 2, an attestation
++contract in slot 6 and, in slot 12, an attestation 100 seconds old with a maximum age of six
++hours.  The brain records a decision while the attestation is fresh; the same record with an
++attestation seven hours old reverts.  The owner sets the maximum age to one day, which writes
++slot 12.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370.Log
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.Log
++open Blanc.Lift.BrainChain.Witness
++
++def logAdr : Adr := 0xe6af592bd28ef095e5ba16af09efa03f7c5dee05
++def ownerA : Adr := 0x000000000000000000000000000000000000ad31
++def brainA : Adr := 0x000000000000000000000000000000000000c0de
++def attestA : Adr := 0x000000000000000000000000000000000000a77e
++def time0 : Nat := 1700000000
++
++def accts : List (Adr × Acct) := [(logAdr, codeAcct code)]
++
++/-- The log's state with the attestation made `age` seconds before the block. -/
++def writes (age : Nat) : List ((Adr × B256) × B256) :=
++  [((logAdr, 0), ownerA.toB256), ((logAdr, 2), brainA.toB256), ((logAdr, 6), attestA.toB256),
++   ((logAdr, 12), (time0 - age + 21600 * 2 ^ 64 : Nat).toB256)]
++
++def logMsg (age : Nat) (caller : Adr) (data : Bytes) : Msg :=
++  rootMsg (worldOf accts (writes age)) time0 caller logAdr code data 1000000
++
++abbrev entryOf (age : Nat) (caller : Adr) (data : Bytes) : Evm := rootEntry (logMsg age caller data) accts
++abbrev cfgOf (age : Nat) (caller : Adr) (data : Bytes) : PCfg :=
++  rootCfg (logMsg age caller data) accts (writes age)
++abbrev haltOf' (age : Nat) (caller : Adr) (data : Bytes) (n : Nat) : PRes :=
++  pwalkH (.avoid 0) codeTries (entryOf age caller data).sta (noExecT codeTries) n (cfgOf age caller data)
++
++def word (n : Nat) : Bytes := (Nat.toB256 n).toBytes
++
++/-- `record(Grade, 0x5b, 0x1a, 1, 9000, 0x9a, "")`. -/
++def recordData : Bytes :=
++  [0x80, 0x35, 0x0e, 0x4d] ++ word 2 ++ word 0x5b ++ word 0x1a ++ word 1 ++ word 9000 ++
++    word 0x9a ++ word 0xe0 ++ word 0
++
++/-- `setMaxAttestationAge(86400)`. -/
++def setAgeData : Bytes := [0xe3, 0x7e, 0x71, 0xd4] ++ word 86400
++
++/-- What the kernel checks of a call that halts `n` steps in. -/
++def HaltFacts (age : Nat) (caller : Adr) (data : Bytes) (sel : B256) (n : Nat) : Prop :=
++  frameEnterS (Frame.ofCall (logMsg age caller data)) (acctShadowOf accts) =
++      .run (entryOf age caller data) ∧
++    RootShape (entryOf age caller data) code sel ∧
++    (entryOf age caller data).sta.currentTarget = logAdr ∧
++    (entryOf age caller data).sta.caller = caller ∧
++    (entryOf age caller data).sta.benvStat.time.toNat = time0 ∧
++    haltOf' age caller data n = .halt (exOf (haltOf' age caller data n))
++
++theorem halt_witness {age : Nat} {caller : Adr} {data : Bytes} {sel : B256} {n : Nat}
++    (h : HaltFacts age caller data sel n) :
++    ∃ F : Exec.Deriv, FrameShape F code sel ∧ F.sevm = (entryOf age caller data).sta ∧
++      F.sevm.currentTarget = logAdr ∧
++      F.sevm.caller = caller ∧ F.sevm.benvStat.time.toNat = time0 ∧
++      (∀ k, F.devm.getStorVal logAdr k = lookupS (cfgOf age caller data).stor logAdr k) ∧
++      F.exn = exOf (haltOf' age caller data n) := by
++  obtain ⟨he, hshape, htgt, hcl, htime, hh⟩ := h
++  obtain ⟨F, hs, hFs, hstor, hex⟩ := frame_witness_halt (ps := []) rfl he hshape rfl hh
++  have hFs' : F.sevm = (entryOf age caller data).sta := hFs
++  exact ⟨F, hs, hFs', hFs' ▸ htgt, hFs' ▸ hcl, hFs' ▸ htime, fun k => hstor logAdr k, hex⟩
++
++/-- The slots the guards read, as the kernel sees them. -/
++def StateFacts (age : Nat) (caller : Adr) (data : Bytes) : Prop :=
++  lookupS (cfgOf age caller data).stor logAdr 0 = ownerA.toB256 ∧
++    lookupS (cfgOf age caller data).stor logAdr 6 = attestA.toB256 ∧
++    lookupS (cfgOf age caller data).stor logAdr 12 = (time0 - age + 21600 * 2 ^ 64 : Nat).toB256
++
++theorem brain_records :
++    HaltFacts 100 brainA recordData recordSelector 752 ∧ StateFacts 100 brainA recordData ∧
++      isOk (exOf (haltOf' 100 brainA recordData 752)) = true := by
++  unfold HaltFacts StateFacts RootShape
++  kernel_rfl_and
++
++theorem stale_record :
++    HaltFacts 25200 brainA recordData recordSelector 327 ∧ StateFacts 25200 brainA recordData ∧
++      isErr (exOf (haltOf' 25200 brainA recordData 327)) = true := by
++  unfold HaltFacts StateFacts RootShape
++  kernel_rfl_and
++
++theorem owner_sets_age :
++    HaltFacts 100 ownerA setAgeData setMaxAttestationAgeSelector 181 ∧
++      StateFacts 100 ownerA setAgeData ∧
++      isOk (exOf (haltOf' 100 ownerA setAgeData 181)) = true ∧
++      Sevm.argWord (entryOf 100 ownerA setAgeData).sta 0 = (86400 : Nat).toB256 := by
++  unfold HaltFacts StateFacts RootShape
++  kernel_rfl_and
++
++theorem brain_sets_age :
++    HaltFacts 100 brainA setAgeData setMaxAttestationAgeSelector 120 ∧
++      StateFacts 100 brainA setAgeData ∧
++      isErr (exOf (haltOf' 100 brainA setAgeData 120)) = true := by
++  unfold HaltFacts StateFacts RootShape
++  kernel_rfl_and
++
++/-- **`record_requires_fresh_attestation`, exercised.**  Every premise holds and the case the
++theorem is about occurs: attestation is open, the brain records, and the call succeeds because
++the attestation is within its maximum age. -/
++theorem record_requires_fresh_attestation_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = recordSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      attestationIn F.sevm F.devm ≠ 0 ∧
++      F.sevm.benvStat.time.toNat ≤
++        attestedAtIn F.sevm F.devm + maxAttestationAgeIn F.sevm F.devm := by
++  obtain ⟨h, ⟨-, h6, h12⟩, hok⟩ := brain_records
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, -, htgt, -, htime, hstor, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, ?_, ?_⟩
++  · unfold attestationIn; rw [htgt, hstor, h6]; decide +kernel
++  · unfold attestedAtIn maxAttestationAgeIn freshWord; rw [htgt, hstor, h12, htime]; decide +kernel
++
++/-- **`record_requires_fresh_attestation`: the premises are jointly satisfiable.** -/
++theorem record_requires_fresh_attestation_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = recordSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := record_requires_fresh_attestation_exercised
++  ⟨F, post, h⟩
++
++/-- The same record with an attestation seven hours old reverts. -/
++theorem stale_record_reverts :
++    ∃ F : Exec.Deriv,
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = recordSelector ∧ CoveredFork F.sevm.benvStat.fork) ∧
++      attestationIn F.sevm F.devm ≠ 0 ∧
++      attestedAtIn F.sevm F.devm + maxAttestationAgeIn F.sevm F.devm <
++        F.sevm.benvStat.time.toNat ∧
++      ∃ e, F.exn = .error e := by
++  obtain ⟨h, ⟨-, h6, h12⟩, herr⟩ := stale_record
++  obtain ⟨F, hshape, -, htgt, -, htime, hstor, hex⟩ := halt_witness h
++  obtain ⟨e, he⟩ := error_of_isErr herr
++  refine ⟨F, hshape, ?_, ?_, e, hex.trans he⟩
++  · unfold attestationIn; rw [htgt, hstor, h6]; decide +kernel
++  · unfold attestedAtIn maxAttestationAgeIn freshWord; rw [htgt, hstor, h12, htime]; decide +kernel
++
++/-- **`setMaxAttestationAge_requires_owner_in_bounds`, exercised.**  Every premise holds: the
++owner sets the maximum age to one day, and the call succeeds. -/
++theorem setMaxAttestationAge_requires_owner_in_bounds_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setMaxAttestationAgeSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = ownerIn F.sevm F.devm ∧ (Sevm.argWord F.sevm 0).toNat = 86400 := by
++  obtain ⟨h, ⟨h0, -, -⟩, hok, harg⟩ := owner_sets_age
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, htgt, hcl, -, hstor, hex⟩ :=
++    halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, ?_, ?_⟩
++  · unfold ownerIn; rw [htgt, hstor, h0, hcl]; decide +kernel
++  · rw [hFs, harg]; decide +kernel
++
++/-- **`setMaxAttestationAge_requires_owner_in_bounds`: the premises are jointly satisfiable.** -/
++theorem setMaxAttestationAge_requires_owner_in_bounds_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setMaxAttestationAgeSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setMaxAttestationAge_requires_owner_in_bounds_exercised
++  ⟨F, post, h⟩
++
++/-- A stranger's `setMaxAttestationAge` reverts. -/
++theorem setMaxAttestationAge_by_stranger_reverts :
++    ∃ F : Exec.Deriv,
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setMaxAttestationAgeSelector ∧ CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller ≠ ownerIn F.sevm F.devm ∧ ∃ e, F.exn = .error e := by
++  obtain ⟨h, ⟨h0, -, -⟩, herr⟩ := brain_sets_age
++  obtain ⟨F, hshape, -, htgt, hcl, -, hstor, hex⟩ := halt_witness h
++  obtain ⟨e, he⟩ := error_of_isErr herr
++  refine ⟨F, hshape, ?_, e, hex.trans he⟩
++  unfold ownerIn; rw [htgt, hstor, h0, hcl]; decide +kernel
++
++def ageAt : PCfg :=
++  (runSegs codeTries (entryOf 100 ownerA setAgeData).sta [.walk 157] (cfgOf 100 ownerA setAgeData)).getD
++    (cfgOf 100 ownerA setAgeData)
++
++def ageNext : PCfg := cfgOr ageAt (pstepH (.avoid 0) codeTries (entryOf 100 ownerA setAgeData).sta ageAt)
++
++theorem age_write_facts :
++    runSegs codeTries (entryOf 100 ownerA setAgeData).sta [.walk 157] (cfgOf 100 ownerA setAgeData) =
++        some ageAt ∧
++      decodeT 13 codeTries.bytes ageAt.pc = some (.next (.reg .sstore)) ∧
++      pstepH (.avoid 0) codeTries (entryOf 100 ownerA setAgeData).sta ageAt = .cont ageNext ∧
++      ageAt.devm.stack = 12 :: ageAt.devm.stack.tail.head! :: ageAt.devm.stack.tail.tail := by
++  kernel_rfl_and
++
++/-- **`freshWord_writes`, exercised.**  Every premise holds: the owner's `setMaxAttestationAge`
++writes slot 12, and the frame is a `setMaxAttestationAge` call. -/
++theorem freshWord_writes_exercised :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = 12) ∧
++      Sevm.selector root.sevm = setMaxAttestationAgeSelector := by
++  obtain ⟨⟨he, hshape, -⟩, -⟩ := owner_sets_age
++  obtain ⟨hsegs, hdec, hstep, hst⟩ := age_write_facts
++  obtain ⟨R, N, w, ⟨hpc, hcode, -, -, hsel', hfork⟩, -, hRN, hfound, hk, -⟩ :=
++    sstore_witness rfl he hshape hsegs hdec hstep hst
++  exact ⟨R, N, w, ⟨hpc, hcode, hfork, hRN, hfound, hk⟩, hsel'⟩
++
++/-- **`freshWord_writes`: the premises are jointly satisfiable.** -/
++theorem freshWord_writes_satisfiable :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = 12 :=
++  let ⟨root, node, write, h, _⟩ := freshWord_writes_exercised
++  ⟨root, node, write, h⟩
++
++end Blanc.Lift.BrainChain.Witness.V370.Log
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Rule.lean b/Blanc/Lift/BrainChain/Witness/V370/Rule.lean
+new file mode 100644
+index 0000000..e3415ab
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Rule.lean
+@@ -0,0 +1,281 @@
++import Blanc.Lift.BrainChain.Witness.V370.World
++import Blanc.Lift.BrainChain.V370.Board.RulePaysLog
++import Blanc.Lift.BrainChain.V370.Board.AppealLog
++import Blanc.Lift.BrainChain.V370.Board.VerdictRule
++
++/-!
++# TaskBoard rulings: runs that pay
++
++`rule(1, 7)` on a disputed task and `ruleAppeal(1, 7)` on an appealed one of the 3.7.0 board,
++each called by the DecisionLog's `brain()`.  The DecisionLog stub answers `get(7)` with a confident
++Ruling on task 1 that pays (answer 1, 10,000 bp, recorded after the dispute or appeal) and
++`latestOf` with 7.  Each run reaches the `CALL` that transfers the bounty to the payee; the three
++DecisionLog `STATICCALL`s and (for the appeal) the bond's `CALL` before it return 32 or 192 bytes.
++
++The same runs witness `rule_pays_on_ruling` and `rule_pays_on_ruling_by_log` (and the two
++`ruleAppeal` theorems), whose premises are the same.  `rule_pays_only_verified` and
++`ruleAppeal_pays_only_verified` get the same runs on a rule-graded task (statement hash not zero)
++whose verdict was proven (verified flag set): the ruling pays.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Board
++open Blanc.Lift.BrainChain.Witness Blanc.Lift.RunReplies
++
++/-- `sel(1, 7)`. -/
++def ruleData (sel : List UInt8) : Bytes := sel ++ (Nat.toB256 1).toBytes ++ (Nat.toB256 7).toBytes
++
++/-- Task 1 disputed at `time0 - 100`, ruling window 1000 s, accepted, no appeal terms. -/
++def ruleW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 5 1) (windows := windowsWord 0 0 1000)
++
++def ruleSegs : List Seg :=
++  [.walk 433, .call (decisionsChild 15), .walk 141, .call (decisionsChild 42), .walk 339,
++   .call (decisionsChild 29), .walk 629]
++
++def ruleAt : PCfg :=
++  (runSegs codeTries (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta ruleSegs
++    (boardCfg ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56]))).getD
++    (boardCfg ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56]))
++
++theorem rule_facts :
++    CallFacts ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56]) ruleSelector ruleSegs ruleAt ∧
++    Sevm.argWord (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta 0 = 1 ∧
++    (boardEntry ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta.caller = keeper ∧
++    lookupS (boardCfg ruleW (ruleData [0x31, 0x1a, 0x6c, 0x56])).stor boardAdr (taskSlot 1 + 1) =
++      taskWord 1000 0 5 1 ∧
++    transferCheck ruleAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`rule_pays_on_ruling` (and `_by_log`), exercised.**  Every premise holds with `N` a `CALL`
++of the frame: a disputed task ruled for the model by the DecisionLog's brain, and the call pays
++the payee the bounty. -/
++theorem rule_pays_on_ruling_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 5 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, -, hword, htr⟩ := rule_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, hrep, hRN, hat⟩, ?_,
++    hNd ▸ transferAt_of_check htr⟩
++  rw [ha, hst]; decide +kernel
++
++/-- **`rule_pays_on_ruling` (and `_by_log`): the premises are jointly satisfiable.** -/
++theorem rule_pays_on_ruling_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := rule_pays_on_ruling_exercised
++  ⟨R, N, .call, h⟩
++
++/-- Task 1's appeal record: a ruling that pays, the appellant, a bond of 100 posted at
++`time0 - 100`. -/
++def appealRec : List ((Adr × B256) × B256) :=
++  [((boardAdr, mapSlot 1 12), (2 ^ 144 : Nat).toB256), ((boardAdr, mapSlot 1 12 + 1), appellant.toB256),
++   ((boardAdr, mapSlot 1 12 + 2), (100 + (time0 - 100) * 2 ^ 128 : Nat).toB256)]
++
++/-- Task 1 appealed against a ruling that pays, ruling window 1000 s. -/
++def appealW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 9 0) (windows := windowsWord 0 0 1000) ++ appealRec
++
++def appealSegs : List Seg :=
++  [.walk 454, .call (decisionsChild 15), .walk 141, .call (decisionsChild 42), .walk 339,
++   .call (decisionsChild 29), .walk 534, .call tokenChild, .walk 642]
++
++def appealAt : PCfg :=
++  (runSegs codeTries (boardEntry appealW (ruleData [0x23, 0x47, 0xd4, 0xd5])).sta appealSegs
++    (boardCfg appealW (ruleData [0x23, 0x47, 0xd4, 0xd5]))).getD
++    (boardCfg appealW (ruleData [0x23, 0x47, 0xd4, 0xd5]))
++
++theorem appeal_facts :
++    CallFacts appealW (ruleData [0x23, 0x47, 0xd4, 0xd5]) ruleAppealSelector appealSegs appealAt ∧
++    Sevm.argWord (boardEntry appealW (ruleData [0x23, 0x47, 0xd4, 0xd5])).sta 0 = 1 ∧
++    lookupS (boardCfg appealW (ruleData [0x23, 0x47, 0xd4, 0xd5])).stor boardAdr
++      (taskSlot 1 + 1) = taskWord 1000 0 9 0 ∧
++    transferCheck appealAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`ruleAppeal_pays_on_ruling` (and `_by_log`), exercised.**  Every premise holds with `N` a
++`CALL` of the frame: the second ruling on an appealed task upholds the first, the bond is settled,
++and the call pays the payee the bounty. -/
++theorem ruleAppeal_pays_on_ruling_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleAppealSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      statusOf (R.devm.getStorVal R.sevm.currentTarget
++        (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, hword, htr⟩ := appeal_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have hst := task_word htgt hstor hword
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, hrep, hRN, hat⟩, ?_,
++    hNd ▸ transferAt_of_check htr⟩
++  rw [ha, hst]; decide +kernel
++
++/-- **`ruleAppeal_pays_on_ruling` (and `_by_log`): the premises are jointly satisfiable.** -/
++theorem ruleAppeal_pays_on_ruling_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleAppealSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧
++        Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := ruleAppeal_pays_on_ruling_exercised
++  ⟨R, N, .call, h⟩
++
++/-! ## Rulings on a verified rule-graded task -/
++
++def ruleVW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 5 1) (windows := windowsWord 0 0 1000) (statement := 0x57a7)
++    (flags := flagsWord 0 1)
++
++def ruleVSegs : List Seg :=
++  [.walk 433, .call (decisionsChild 15), .walk 141, .call (decisionsChild 42), .walk 339,
++   .call (decisionsChild 29), .walk 640]
++
++def ruleVAt : PCfg :=
++  (runSegs codeTries (boardEntry ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta ruleVSegs
++    (boardCfg ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56]))).getD
++    (boardCfg ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56]))
++
++theorem ruleV_facts :
++    CallFacts ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56]) ruleSelector ruleVSegs ruleVAt ∧
++    Sevm.argWord (boardEntry ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta 0 = 1 ∧
++    Sevm.argWord (boardEntry ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56])).sta 1 = 7 ∧
++    lookupS (boardCfg ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56])).stor boardAdr
++      (recordSlot 1 + 10) = 0x57a7 ∧
++    lookupS (boardCfg ruleVW (ruleData [0x31, 0x1a, 0x6c, 0x56])).stor boardAdr
++      (recordSlot 1 + 11) = flagsWord 0 1 ∧
++    transferCheck ruleVAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`rule_pays_only_verified`, exercised.**  Every premise holds with `N` a `CALL` of the frame,
++on a rule-graded task (statement hash not zero) whose verdict was proven: the ruling pays, and the
++call transfers the bounty to the payee. -/
++theorem rule_pays_only_verified_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧
++        recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0 ∧ recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 11 ∧
++        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      statementHashWord R.sevm R.devm (Sevm.argWord R.sevm 0) ≠ 0 ∧
++      verifiedOf (R.devm.getStorVal R.sevm.currentTarget
++        (recordSlot (Sevm.argWord R.sevm 0) + 11)) ≠ 0 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, harg1, hst, hfl, htr⟩ := ruleV_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have ha1 : Sevm.argWord R.sevm 1 = 7 := by rw [hRs]; exact harg1
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, hrep, ?_, ?_, ?_, ?_, hRN, hat⟩, ?_, ?_,
++    hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha, ha1]; decide +kernel
++  · rw [ha, ha1]; decide +kernel
++  · unfold statementHashWord; rw [ha, task_word htgt hstor hst]; decide +kernel
++  · rw [ha, task_word htgt hstor hfl]; decide +kernel
++
++/-- **`rule_pays_only_verified`: the premises are jointly satisfiable.** -/
++theorem rule_pays_only_verified_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧
++        recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0 ∧ recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 11 ∧
++        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := rule_pays_only_verified_exercised
++  ⟨R, N, .call, h⟩
++
++def appealVW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 9 0) (windows := windowsWord 0 0 1000) (statement := 0x57a7)
++    (flags := flagsWord 0 1) ++ appealRec
++
++def appealVSegs : List Seg :=
++  [.walk 454, .call (decisionsChild 15), .walk 141, .call (decisionsChild 42), .walk 339,
++   .call (decisionsChild 29), .walk 545, .call tokenChild, .walk 642]
++
++def appealVAt : PCfg :=
++  (runSegs codeTries (boardEntry appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5])).sta appealVSegs
++    (boardCfg appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5]))).getD
++    (boardCfg appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5]))
++
++theorem appealV_facts :
++    CallFacts appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5]) ruleAppealSelector appealVSegs
++      appealVAt ∧
++    Sevm.argWord (boardEntry appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5])).sta 0 = 1 ∧
++    Sevm.argWord (boardEntry appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5])).sta 1 = 7 ∧
++    lookupS (boardCfg appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5])).stor boardAdr
++      (recordSlot 1 + 10) = 0x57a7 ∧
++    lookupS (boardCfg appealVW (ruleData [0x23, 0x47, 0xd4, 0xd5])).stor boardAdr
++      (recordSlot 1 + 11) = flagsWord 0 1 ∧
++    transferCheck appealVAt.devm tokenWord payee.toB256 1000 = true := by
++  unfold CallFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-- **`ruleAppeal_pays_only_verified`, exercised.**  Every premise holds with `N` a `CALL` of the
++frame, on an appealed rule-graded task whose verdict was proven: the second ruling upholds a ruling
++that pays, the bond is settled, and the call transfers the bounty to the payee. -/
++theorem ruleAppeal_pays_only_verified_exercised :
++    ∃ R N : Exec.Deriv,
++      (R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleAppealSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧
++        recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0 ∧ recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 11 ∧
++        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec .call)) ∧
++      statementHashWord R.sevm R.devm (Sevm.argWord R.sevm 0) ≠ 0 ∧
++      verifiedOf (R.devm.getStorVal R.sevm.currentTarget
++        (recordSlot (Sevm.argWord R.sevm 0) + 11)) ≠ 0 ∧
++      TransferAt N.devm tokenWord payee.toB256 1000 := by
++  obtain ⟨hcall, harg, harg1, hst, hfl, htr⟩ := appealV_facts
++  obtain ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hRs, htgt, hstor, hrep, hRN, hat, hNd⟩ :=
++    call_witness hcall
++  have ha : Sevm.argWord R.sevm 0 = 1 := by rw [hRs]; exact harg
++  have ha1 : Sevm.argWord R.sevm 1 = 7 := by rw [hRs]; exact harg1
++  refine ⟨R, N, ⟨hpc, hcode, hstack, hmem, hsel, hfork, hrep, ?_, ?_, ?_, ?_, hRN, hat⟩, ?_, ?_,
++    hNd ▸ transferAt_of_check htr⟩
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha, ha1]; decide +kernel
++  · rw [ha, ha1]; decide +kernel
++  · unfold statementHashWord; rw [ha, task_word htgt hstor hst]; decide +kernel
++  · rw [ha, task_word htgt hstor hfl]; decide +kernel
++
++/-- **`ruleAppeal_pays_only_verified`: the premises are jointly satisfiable.** -/
++theorem ruleAppeal_pays_only_verified_satisfiable :
++    ∃ (R N : Exec.Deriv) (x : Xinst),
++      R.pc = 0 ∧ R.sevm.code = code ∧ R.devm.stack = [] ∧ R.devm.memory = Mem.empty ∧
++        Sevm.selector R.sevm = ruleAppealSelector ∧ CoveredFork R.sevm.benvStat.fork ∧
++        CallReplies R N ∧
++        recordSlot (Sevm.argWord R.sevm 0) + 10 ≠ 0 ∧ recordSlot (Sevm.argWord R.sevm 0) + 11 ≠ 0 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 10 ∧
++        usedSlot (Sevm.argWord R.sevm 1) ≠ recordSlot (Sevm.argWord R.sevm 0) + 11 ∧
++        Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec x) :=
++  let ⟨R, N, h, _⟩ := ruleAppeal_pays_only_verified_exercised
++  ⟨R, N, .call, h⟩
++
++end Blanc.Lift.BrainChain.Witness.V370
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Staking.lean b/Blanc/Lift/BrainChain/Witness/V370/Staking.lean
+new file mode 100644
+index 0000000..897edbd
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Staking.lean
+@@ -0,0 +1,340 @@
++import Blanc.Lift.BrainChain.Witness.World
++import Blanc.Lift.BrainChain.V370.Staking.CheckTries
++import Blanc.Lift.BrainChain.V370.Staking.Guards
++import Blanc.Lift.BrainChain.V370.Staking.Writes
++
++/-!
++# WorkerStaking 3.7.0: runs that succeed
++
++The staking contract carries its deployed code, its owner in slot 1, the board as a slasher, a
++slash rate of 50% and a worker with 1000 tokens staked and one task held.  Its token answers
++`transfer` with `true`.
++
++The owner names a slasher and an owner.  The board holds the worker for a task, releases it, and
++slashes it: the slash sends 500 tokens to the burn address.  A stranger's `hold` reverts.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370.Staking
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Staking
++open Blanc.Lift.BrainChain.Witness
++
++def stakingAdr : Adr := 0xb770d0dcaf48e463e37aa04651e82b9a442ea7f1
++def tokenAdr : Adr := 0xc717546497343911750768335b649b86d0a6eccf
++def boardAdr : Adr := 0xD20f72a752FbDb136111e5c443e0ED4F94471b49
++def ownerA : Adr := 0x000000000000000000000000000000000000ad31
++def worker : Adr := 0x000000000000000000000000000000000000b0b0
++def stranger : Adr := 0x000000000000000000000000000000000000c0de
++def time0 : Nat := 1700000000
++
++def accts : List (Adr × Acct) := [(stakingAdr, codeAcct code), (tokenAdr, codeAcct returnOne)]
++
++def writes : List ((Adr × B256) × B256) :=
++  [((stakingAdr, 1), ownerA.toB256), ((stakingAdr, slasherSlot boardAdr), 1),
++   ((stakingAdr, 3), (100 + 3600 * 2 ^ 128 + 5000 * 2 ^ 192 : Nat).toB256),
++   ((stakingAdr, mapSlot worker.toB256 4), (1000 : Nat).toB256),
++   ((stakingAdr, mapSlot worker.toB256 5), (1 : Nat).toB256)]
++
++def tokenChild : Child := ⟨returnOne, 4, returnOneTries, 5⟩
++
++def stakingMsg (caller : Adr) (data : Bytes) : Msg :=
++  rootMsg (worldOf accts writes) time0 caller stakingAdr code data 1000000
++
++abbrev entryOf (caller : Adr) (data : Bytes) : Evm := rootEntry (stakingMsg caller data) accts
++abbrev cfgOf (caller : Adr) (data : Bytes) : PCfg := rootCfg (stakingMsg caller data) accts writes
++abbrev segsOf (caller : Adr) (data : Bytes) (ps : List Seg) : PCfg :=
++  (runSegs codeTries (entryOf caller data).sta ps (cfgOf caller data)).getD (cfgOf caller data)
++abbrev haltOf' (caller : Adr) (data : Bytes) (ps : List Seg) (n : Nat) : PRes :=
++  pwalkH (.avoid 0) codeTries (entryOf caller data).sta (noExecT codeTries) n (segsOf caller data ps)
++
++def word (n : Nat) : Bytes := (Nat.toB256 n).toBytes
++
++/-- `setSlasher(board, true)`. -/
++def setSlasherData : Bytes := [0x52, 0x34, 0x80, 0x80] ++ boardAdr.toB256.toBytes ++ word 1
++/-- `setOwner(0x77)`. -/
++def setOwnerData : Bytes := [0x13, 0xaf, 0x40, 0x35] ++ word 0x77
++/-- `hold(worker)`. -/
++def holdData : Bytes := [0xa7, 0xe2, 0x1e, 0x80] ++ worker.toB256.toBytes
++/-- `release(worker)`. -/
++def releaseData : Bytes := [0x19, 0x16, 0x55, 0x87] ++ worker.toB256.toBytes
++/-- `slash(worker)`. -/
++def slashData : Bytes := [0xc9, 0x6b, 0xe4, 0xcb] ++ worker.toB256.toBytes
++
++/-- What the kernel checks of the frame's start. -/
++def EntryFacts (caller : Adr) (data : Bytes) (sel : B256) (ps : List Seg) : Prop :=
++  frameEnterS (Frame.ofCall (stakingMsg caller data)) (acctShadowOf accts) =
++      .run (entryOf caller data) ∧
++    RootShape (entryOf caller data) code sel ∧
++    (entryOf caller data).sta.currentTarget = stakingAdr ∧
++    (entryOf caller data).sta.caller = caller ∧
++    lookupS (cfgOf caller data).stor stakingAdr 1 = ownerA.toB256 ∧
++    lookupS (cfgOf caller data).stor stakingAdr (slasherSlot boardAdr) = 1 ∧
++    lookupS (cfgOf caller data).stor stakingAdr (slasherSlot stranger) = 0 ∧
++    runSegs codeTries (entryOf caller data).sta ps (cfgOf caller data) = some (segsOf caller data ps)
++
++/-- What the kernel checks of a call that runs as `ps` and halts `n` steps later. -/
++def HaltFacts (caller : Adr) (data : Bytes) (sel : B256) (ps : List Seg) (n : Nat) : Prop :=
++  EntryFacts caller data sel ps ∧
++    haltOf' caller data ps n = .halt (exOf (haltOf' caller data ps n))
++
++theorem halt_witness {caller : Adr} {data : Bytes} {sel : B256} {ps : List Seg} {n : Nat}
++    (h : HaltFacts caller data sel ps n) :
++    ∃ F : Exec.Deriv, FrameShape F code sel ∧ F.sevm.caller = caller ∧
++      ownerIn F.sevm F.devm = ownerA ∧
++      F.devm.getStorVal F.sevm.currentTarget (slasherSlot boardAdr) = 1 ∧
++      F.devm.getStorVal F.sevm.currentTarget (slasherSlot stranger) = 0 ∧
++      F.exn = exOf (haltOf' caller data ps n) := by
++  obtain ⟨⟨he, hshape, htgt, hcl, h1, hb, hs, hsegs⟩, hh⟩ := h
++  obtain ⟨F, hfs, hFs, hstor, hex⟩ := frame_witness_halt rfl he hshape hsegs hh
++  have hFs' : F.sevm = (entryOf caller data).sta := hFs
++  have hstor' : ∀ a k, F.devm.getStorVal a k = lookupS (cfgOf caller data).stor a k := hstor
++  refine ⟨F, hfs, hFs' ▸ hcl, ?_, by rw [hFs', htgt, hstor', hb], by rw [hFs', htgt, hstor', hs], hex⟩
++  rw [ownerIn, hFs', htgt, hstor', h1]
++  decide +kernel
++
++def slashSegs : List Seg := [.walk 708, .call tokenChild]
++
++theorem owner_names_slasher :
++    HaltFacts ownerA setSlasherData setSlasherSelector [] 220 ∧
++      isOk (exOf (haltOf' ownerA setSlasherData [] 220)) = true := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++theorem owner_names_owner :
++    HaltFacts ownerA setOwnerData setOwnerSelector [] 155 ∧
++      isOk (exOf (haltOf' ownerA setOwnerData [] 155)) = true := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++theorem board_holds :
++    HaltFacts boardAdr holdData holdSelector [] 231 ∧
++      isOk (exOf (haltOf' boardAdr holdData [] 231)) = true := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++theorem board_releases :
++    HaltFacts boardAdr releaseData releaseSelector [] 263 ∧
++      isOk (exOf (haltOf' boardAdr releaseData [] 263)) = true := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++theorem board_slashes :
++    HaltFacts boardAdr slashData slashSelector slashSegs 231 ∧
++      isOk (exOf (haltOf' boardAdr slashData slashSegs 231)) = true := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++theorem stranger_holds :
++    HaltFacts stranger holdData holdSelector [] 134 ∧
++      isErr (exOf (haltOf' stranger holdData [] 134)) = true := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++theorem board_apart : slasherSlot boardAdr ≠ 0 := by decide +kernel
++
++/-- **`setSlasher_requires_owner`, exercised.**  The owner names the board a slasher; the call
++succeeds. -/
++theorem setSlasher_requires_owner_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setSlasherSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = ownerIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := owner_names_slasher
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, ho, -, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, by rw [hcl, ho]⟩
++
++/-- **`setSlasher_requires_owner`: the premises are jointly satisfiable.** -/
++theorem setSlasher_requires_owner_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setSlasherSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setSlasher_requires_owner_exercised
++  ⟨F, post, h⟩
++
++/-- **`setOwner_requires_owner`, exercised.**  The owner names an owner; the call succeeds. -/
++theorem setOwner_requires_owner_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setOwnerSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      F.sevm.caller = ownerIn F.sevm F.devm := by
++  obtain ⟨h, hok⟩ := owner_names_owner
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, ho, -, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩, by rw [hcl, ho]⟩
++
++/-- **`setOwner_requires_owner`: the premises are jointly satisfiable.** -/
++theorem setOwner_requires_owner_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = setOwnerSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := setOwner_requires_owner_exercised
++  ⟨F, post, h⟩
++
++theorem slasherFlag_board {F : Exec.Deriv}
++    (h : F.devm.getStorVal F.sevm.currentTarget (slasherSlot boardAdr) = 1) :
++    slasherFlag F.sevm F.devm boardAdr ≠ 0 := by
++  unfold slasherFlag; rw [h]; decide +kernel
++
++/-- **`hold_requires_slasher`, exercised.**  The board, a slasher, holds the worker; the call
++succeeds. -/
++theorem hold_requires_slasher_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = holdSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      slasherFlag F.sevm F.devm F.sevm.caller ≠ 0 := by
++  obtain ⟨h, hok⟩ := board_holds
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, -, hb, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩,
++    hcl ▸ slasherFlag_board hb⟩
++
++/-- **`hold_requires_slasher`: the premises are jointly satisfiable.** -/
++theorem hold_requires_slasher_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = holdSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := hold_requires_slasher_exercised
++  ⟨F, post, h⟩
++
++/-- A stranger's `hold` reverts. -/
++theorem hold_by_stranger_reverts :
++    ∃ F : Exec.Deriv,
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = holdSelector ∧ CoveredFork F.sevm.benvStat.fork) ∧
++      slasherFlag F.sevm F.devm F.sevm.caller = 0 ∧ ∃ e, F.exn = .error e := by
++  obtain ⟨h, herr⟩ := stranger_holds
++  obtain ⟨F, hshape, hcl, -, -, hs, hex⟩ := halt_witness h
++  obtain ⟨e, he⟩ := error_of_isErr herr
++  refine ⟨F, hshape, ?_, e, hex.trans he⟩
++  unfold slasherFlag; rw [hcl, hs]; decide +kernel
++
++/-- **`release_requires_slasher`, exercised.**  The board releases the worker's held task; the
++call succeeds. -/
++theorem release_requires_slasher_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = releaseSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork) ∧
++      slasherFlag F.sevm F.devm F.sevm.caller ≠ 0 := by
++  obtain ⟨h, hok⟩ := board_releases
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, -, hb, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork⟩,
++    hcl ▸ slasherFlag_board hb⟩
++
++/-- **`release_requires_slasher`: the premises are jointly satisfiable.** -/
++theorem release_requires_slasher_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = releaseSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork :=
++  let ⟨F, post, h, _⟩ := release_requires_slasher_exercised
++  ⟨F, post, h⟩
++
++/-- **`slash_requires_slasher`, exercised.**  The board slashes the worker, whose 1000 staked
++tokens lose 500 to the burn address through the token's `transfer`; the call succeeds. -/
++theorem slash_requires_slasher_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = slashSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ slasherSlot F.sevm.caller ≠ 0) ∧
++      slasherFlag F.sevm F.devm F.sevm.caller ≠ 0 := by
++  obtain ⟨h, hok⟩ := board_slashes
++  obtain ⟨F, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hcl, -, hb, -, hex⟩ := halt_witness h
++  obtain ⟨post, hpost⟩ := ok_of_isOk hok
++  exact ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex.trans hpost, hfork, hcl ▸ board_apart⟩,
++    hcl ▸ slasherFlag_board hb⟩
++
++/-- **`slash_requires_slasher`: the premises are jointly satisfiable.** -/
++theorem slash_requires_slasher_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = slashSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ slasherSlot F.sevm.caller ≠ 0 :=
++  let ⟨F, post, h, _⟩ := slash_requires_slasher_exercised
++  ⟨F, post, h⟩
++
++def slasherAt : PCfg := segsOf ownerA setSlasherData [.walk 196]
++
++def slasherNext : PCfg :=
++  cfgOr slasherAt (pstepH (.avoid 0) codeTries (entryOf ownerA setSlasherData).sta slasherAt)
++
++theorem slasher_write_facts :
++    runSegs codeTries (entryOf ownerA setSlasherData).sta [.walk 196] (cfgOf ownerA setSlasherData) =
++        some slasherAt ∧
++      decodeT 13 codeTries.bytes slasherAt.pc = some (.next (.reg .sstore)) ∧
++      pstepH (.avoid 0) codeTries (entryOf ownerA setSlasherData).sta slasherAt = .cont slasherNext ∧
++      slasherAt.devm.stack = slasherSlot boardAdr :: slasherAt.devm.stack.tail.head! ::
++        slasherAt.devm.stack.tail.tail := by
++  kernel_rfl_and
++
++/-- **`slashers_writes`, exercised.**  Every premise holds: the owner's `setSlasher` writes the
++board's slasher slot, and the frame is a `setSlasher` call. -/
++theorem slashers_writes_exercised :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite) (a : Adr),
++      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = slasherSlot a) ∧
++      Sevm.selector root.sevm = setSlasherSelector := by
++  obtain ⟨⟨⟨he, hshape, -⟩, -⟩, -⟩ := owner_names_slasher
++  obtain ⟨hsegs, hdec, hstep, hst⟩ := slasher_write_facts
++  obtain ⟨R, N, w, ⟨hpc, hcode, -, -, hsel', hfork⟩, -, hRN, hfound, hk, -⟩ :=
++    sstore_witness rfl he hshape hsegs hdec hstep hst
++  exact ⟨R, N, w, boardAdr, ⟨hpc, hcode, hfork, hRN, hfound, hk⟩, hsel'⟩
++
++/-- **`slashers_writes`: the premises are jointly satisfiable.** -/
++theorem slashers_writes_satisfiable :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite) (a : Adr),
++      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        write.key = slasherSlot a :=
++  let ⟨root, node, write, a, h, _⟩ := slashers_writes_exercised
++  ⟨root, node, write, a, h⟩
++
++def holdAt : PCfg := segsOf boardAdr holdData [.walk 202]
++
++def holdNext : PCfg :=
++  cfgOr holdAt (pstepH (.avoid 0) codeTries (entryOf boardAdr holdData).sta holdAt)
++
++theorem hold_write_facts :
++    runSegs codeTries (entryOf boardAdr holdData).sta [.walk 202] (cfgOf boardAdr holdData) =
++        some holdAt ∧
++      decodeT 13 codeTries.bytes holdAt.pc = some (.next (.reg .sstore)) ∧
++      pstepH (.avoid 0) codeTries (entryOf boardAdr holdData).sta holdAt = .cont holdNext ∧
++      holdAt.devm.stack = mapSlot worker.toB256 5 :: holdAt.devm.stack.tail.head! ::
++        holdAt.devm.stack.tail.tail := by
++  kernel_rfl_and
++
++/-- **`frame_writes`, exercised.**  Every premise holds: the board's `hold` writes the worker's
++held count. -/
++theorem frame_writes_exercised :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      (root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        (Sevm.selector root.sevm = holdSelector ∨
++          Sevm.selector root.sevm = releaseSelector ∨ Sevm.selector root.sevm = slashSelector)) ∧
++      write.key = mapSlot worker.toB256 5 := by
++  obtain ⟨⟨⟨he, hshape, -⟩, -⟩, -⟩ := board_holds
++  obtain ⟨hsegs, hdec, hstep, hst⟩ := hold_write_facts
++  obtain ⟨R, N, w, ⟨hpc, hcode, -, -, hsel', hfork⟩, -, hRN, hfound, hk, -⟩ :=
++    sstore_witness rfl he hshape hsegs hdec hstep hst
++  exact ⟨R, N, w, ⟨hpc, hcode, hfork, hRN, hfound, .inl hsel'⟩, hk⟩
++
++/-- **`frame_writes`: the premises are jointly satisfiable.** -/
++theorem frame_writes_satisfiable :
++    ∃ (root node : Exec.Deriv) (write : Exec.StorageWrite),
++      root.pc = 0 ∧ root.sevm.code = code ∧ CoveredFork root.sevm.benvStat.fork ∧
++        Exec.Deriv.ParentPrefix root node ∧ Exec.Deriv.successfulSstore? node = some write ∧
++        (Sevm.selector root.sevm = holdSelector ∨
++          Sevm.selector root.sevm = releaseSelector ∨ Sevm.selector root.sevm = slashSelector) :=
++  let ⟨root, node, write, h, _⟩ := frame_writes_exercised
++  ⟨root, node, write, h⟩
++
++end Blanc.Lift.BrainChain.Witness.V370.Staking
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/Verdict.lean b/Blanc/Lift/BrainChain/Witness/V370/Verdict.lean
+new file mode 100644
+index 0000000..89d029e
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/Verdict.lean
+@@ -0,0 +1,215 @@
++import Blanc.Lift.BrainChain.Witness.V370.World
++import Blanc.Lift.BrainChain.V370.Board.VerdictGrade
++import Blanc.Lift.BrainChain.V370.Board.VerdictDigest
++import Blanc.Lift.BrainChain.V370.Board.VerdictWorker
++
++/-!
++# The verdict path: runs that verify a signed verdict
++
++Witnesses for the verdict theorems of the 3.7.0 task board.  Task 1 is a rule-graded task in
++status Submitted, statement hash `0x57a7`, result hash `0x5e5`, delivered by the payee's account.
++The verdict signer stored in slot 15 is the address of a key the witness chose; the signature in the
++calldata is that key's signature of the verdict digest the board computes for task 1 (EIP-712 over
++the board's domain, chain id 274663).  The board's `STATICCALL` to ECRECOVER runs the precompile in
++the kernel (Jaune's `secp256k1.recover`), recovers the stored signer, and the frame succeeds; every
++static reply is short.
++
++* `proveVerdict(1, signature)` succeeds;
++* `gradeWithVerdict(1, 8, signature)` succeeds, with the DecisionLog stub's Grade decision 8;
++* `grade(1, 8)` on the task with its verified flag set succeeds and accepts.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Board
++open Blanc.Lift.BrainChain.Witness Blanc.Lift.RunReplies
++
++/-- The verdict signer the witness stores: the address of its key. -/
++def signer : Adr := 0x0141ea70be5345e31023863f5fbe04ca28339f24
++
++/-- The key's signature of task 1's verdict digest. -/
++def sigR : Nat := 0xd6b37e9c5b3220d38ba7096b32fb47ebdae3d9e5fc348944dc169e23adb10d55
++def sigS : Nat := 0x68c40f6d9a4ccb6b4368ee19ff4ca23b56076fab858109cdbe683a45e84edbcf
++
++def verdictW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 3 0) (windows := windowsWord 1000 0 0) (statement := 0x57a7) ++
++    [((boardAdr, 15), signer.toB256)]
++
++def gradeW : List ((Adr × B256) × B256) :=
++  task1 (taskWord 1000 0 3 0) (windows := windowsWord 1000 0 0) (statement := 0x57a7)
++    (flags := flagsWord 0 1)
++
++def proveSegs : List Seg := [.walk 653, .pre]
++def gradeVSegs : List Seg :=
++  [.walk 634, .pre, .walk 480, .call (decisionsChild 15), .walk 141, .call (decisionsChild 42),
++   .walk 339, .call (decisionsChild 29)]
++def gradeSegs : List Seg :=
++  [.walk 427, .call (decisionsChild 15), .walk 141, .call (decisionsChild 42), .walk 339,
++   .call (decisionsChild 29)]
++
++def proveAt : PCfg :=
++  (runSegs codeTries (boardEntry verdictW (proveData 1 sigR sigS 27)).sta proveSegs
++    (boardCfg verdictW (proveData 1 sigR sigS 27))).getD (boardCfg verdictW (proveData 1 sigR sigS 27))
++
++def gradeVAt : PCfg :=
++  (runSegs codeTries (boardEntry verdictW (gradeVData 1 8 sigR sigS 27)).sta gradeVSegs
++    (boardCfg verdictW (gradeVData 1 8 sigR sigS 27))).getD
++    (boardCfg verdictW (gradeVData 1 8 sigR sigS 27))
++
++def gradeAt : PCfg :=
++  (runSegs codeTries (boardEntry gradeW (gradeData 1 8)).sta gradeSegs
++    (boardCfg gradeW (gradeData 1 8))).getD (boardCfg gradeW (gradeData 1 8))
++
++set_option maxRecDepth 100000 in
++theorem prove_facts :
++    HaltFacts verdictW (proveData 1 sigR sigS 27) proveVerdictSelector proveSegs proveAt 157 ∧
++      Sevm.argWord (boardEntry verdictW (proveData 1 sigR sigS 27)).sta 0 = 1 ∧
++      lookupS (boardCfg verdictW (proveData 1 sigR sigS 27)).stor boardAdr (recordSlot 1 + 10) =
++        0x57a7 ∧
++      lookupS (boardCfg verdictW (proveData 1 sigR sigS 27)).stor boardAdr 15 = signer.toB256 ∧
++      lookupS (boardCfg verdictW (proveData 1 sigR sigS 27)).stor boardAdr (recordSlot 1 + 2) =
++        payee.toB256 := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++set_option maxRecDepth 100000 in
++theorem gradeV_facts :
++    HaltFacts verdictW (gradeVData 1 8 sigR sigS 27) gradeWithVerdictSelector gradeVSegs gradeVAt
++        325 ∧
++      Sevm.argWord (boardEntry verdictW (gradeVData 1 8 sigR sigS 27)).sta 0 = 1 ∧
++      lookupS (boardCfg verdictW (gradeVData 1 8 sigR sigS 27)).stor boardAdr (recordSlot 1 + 10) =
++        0x57a7 ∧
++      lookupS (boardCfg verdictW (gradeVData 1 8 sigR sigS 27)).stor boardAdr 15 = signer.toB256 ∧
++      lookupS (boardCfg verdictW (gradeVData 1 8 sigR sigS 27)).stor boardAdr (recordSlot 1 + 2) =
++        payee.toB256 := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++set_option maxRecDepth 100000 in
++theorem grade_facts :
++    HaltFacts gradeW (gradeData 1 8) gradeSelector gradeSegs gradeAt 323 ∧
++      Sevm.argWord (boardEntry gradeW (gradeData 1 8)).sta 0 = 1 ∧
++      Sevm.argWord (boardEntry gradeW (gradeData 1 8)).sta 1 = 8 ∧
++      lookupS (boardCfg gradeW (gradeData 1 8)).stor boardAdr (recordSlot 1 + 10) = 0x57a7 ∧
++      lookupS (boardCfg gradeW (gradeData 1 8)).stor boardAdr (recordSlot 1 + 11) = flagsWord 0 1 ∧
++      decide (acceptedByteOf ((postOf (pwalkH (.avoid 0) codeTries
++        (boardEntry gradeW (gradeData 1 8)).sta (noExecT codeTries) 323 gradeAt)).getStorVal boardAdr
++          (recordSlot 1 + 1)) ≠ 0) = true := by
++  unfold HaltFacts EntryFacts RootShape
++  kernel_rfl_and
++
++/-! ## `proveVerdict` -/
++
++/-- **`proveVerdict`: a successful run.**  Every premise of `proveVerdict_requires_signer`,
++`proveVerdict_signed_accepting` and `proveVerdict_signed_worker` holds, the frame's success
++included, for a task whose statement hash is not zero, with the stored verdict signer the
++witness key's nonzero address and the task's worker id an account (`signed_worker`'s antecedent). -/
++theorem proveVerdict_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = proveVerdictSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ FrameStaticReplies F) ∧
++      statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) = 0x57a7 ∧
++      verdictSignerIn F.sevm F.devm = signer ∧
++      workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) >>> 160 = 0 ∧
++      workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 := by
++  obtain ⟨hh, harg, hst, hsg, hwk⟩ := prove_facts
++  obtain ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, htgt, hstor, hex, hrep, -⟩ :=
++    halt_witness hh
++  have ha : Sevm.argWord F.sevm 0 = 1 := by rw [hFs]; exact harg
++  have hw : workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) = payee.toB256 := by
++    unfold workerIdWord; rw [ha]; exact task_word htgt hstor hwk
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex, hfork, hrep⟩, ?_, ?_, ?_, ?_⟩
++  · unfold statementHashWord; rw [ha]; exact task_word htgt hstor hst
++  · unfold verdictSignerIn; rw [task_word htgt hstor hsg]; decide +kernel
++  · rw [hw]; decide +kernel
++  · rw [hw]; decide +kernel
++
++/-- **`proveVerdict`: the premises are jointly satisfiable.** -/
++theorem proveVerdict_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = proveVerdictSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ FrameStaticReplies F :=
++  let ⟨F, post, h, _⟩ := proveVerdict_exercised
++  ⟨F, post, h⟩
++
++/-! ## `gradeWithVerdict` -/
++
++/-- **`gradeWithVerdict`: a successful run.**  Every premise of
++`gradeWithVerdict_requires_signer`, `gradeWithVerdict_signed_accepting` and
++`gradeWithVerdict_signed_worker` holds, the frame's success and the slot apartness included, for a
++task whose statement hash is not zero, with the stored verdict signer the witness key's nonzero
++address and the task's worker id an account. -/
++theorem gradeWithVerdict_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = gradeWithVerdictSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ FrameStaticReplies F ∧
++        recordSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0 ∧ recordSlot (Sevm.argWord F.sevm 0) + 4 ≠ 0 ∧
++        recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0) ∧
++      statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) = 0x57a7 ∧
++      verdictSignerIn F.sevm F.devm = signer ∧
++      workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) >>> 160 = 0 ∧
++      workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 := by
++  obtain ⟨hh, harg, hst, hsg, hwk⟩ := gradeV_facts
++  obtain ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, htgt, hstor, hex, hrep, -⟩ :=
++    halt_witness hh
++  have ha : Sevm.argWord F.sevm 0 = 1 := by rw [hFs]; exact harg
++  have hw : workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) = payee.toB256 := by
++    unfold workerIdWord; rw [ha]; exact task_word htgt hstor hwk
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex, hfork, hrep, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · unfold statementHashWord; rw [ha]; exact task_word htgt hstor hst
++  · unfold verdictSignerIn; rw [task_word htgt hstor hsg]; decide +kernel
++  · rw [hw]; decide +kernel
++  · rw [hw]; decide +kernel
++
++/-- **`gradeWithVerdict`: the premises are jointly satisfiable.** -/
++theorem gradeWithVerdict_satisfiable :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = gradeWithVerdictSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧ FrameStaticReplies F ∧
++        recordSlot (Sevm.argWord F.sevm 0) + 2 ≠ 0 ∧ recordSlot (Sevm.argWord F.sevm 0) + 4 ≠ 0 ∧
++        recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0 :=
++  let ⟨F, post, h, _⟩ := gradeWithVerdict_exercised
++  ⟨F, post, h⟩
++
++/-! ## `grade` -/
++
++/-- **`grade_accepts_only_verified`, exercised.**  Every premise holds and both antecedents do: a
++successful `grade(1, 8)` on a rule-graded task (statement hash not zero) leaves the task accepted,
++and the task's verified flag was set. -/
++theorem grade_accepts_only_verified_exercised :
++    ∃ (F : Exec.Deriv) (post : Devm),
++      (F.pc = 0 ∧ F.sevm.code = code ∧ F.devm.stack = [] ∧ F.devm.memory = Mem.empty ∧
++        Sevm.selector F.sevm = gradeSelector ∧ F.exn = .ok post ∧
++        CoveredFork F.sevm.benvStat.fork ∧
++        recordSlot (Sevm.argWord F.sevm 0) + 1 ≠ 0 ∧ recordSlot (Sevm.argWord F.sevm 0) + 10 ≠ 0 ∧
++        recordSlot (Sevm.argWord F.sevm 0) + 11 ≠ 0 ∧
++        usedSlot (Sevm.argWord F.sevm 1) ≠ recordSlot (Sevm.argWord F.sevm 0) + 10 ∧
++        usedSlot (Sevm.argWord F.sevm 1) ≠ recordSlot (Sevm.argWord F.sevm 0) + 11) ∧
++      acceptedByteOf
++          (post.getStorVal F.sevm.currentTarget (recordSlot (Sevm.argWord F.sevm 0) + 1)) ≠ 0 ∧
++      statementHashWord F.sevm F.devm (Sevm.argWord F.sevm 0) ≠ 0 ∧
++      verifiedOf
++          (F.devm.getStorVal F.sevm.currentTarget (recordSlot (Sevm.argWord F.sevm 0) + 11)) ≠ 0 := by
++  obtain ⟨hh, harg, harg1, hst, hfl, hacc⟩ := grade_facts
++  obtain ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hfork⟩, hFs, htgt, hstor, hex, -, hpost⟩ :=
++    halt_witness hh
++  have ha : Sevm.argWord F.sevm 0 = 1 := by rw [hFs]; exact harg
++  have ha1 : Sevm.argWord F.sevm 1 = 8 := by rw [hFs]; exact harg1
++  refine ⟨F, post, ⟨hpc, hcode, hstack, hmem, hsel, hex, hfork, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha]; decide +kernel
++  · rw [ha, ha1]; decide +kernel
++  · rw [ha, ha1]; decide +kernel
++  · rw [ha, htgt, hpost]; exact of_decide_eq_true hacc
++  · unfold statementHashWord; rw [ha, task_word htgt hstor hst]; decide +kernel
++  · rw [ha, task_word htgt hstor hfl]; decide +kernel
++
++end Blanc.Lift.BrainChain.Witness.V370
+diff --git a/Blanc/Lift/BrainChain/Witness/V370/World.lean b/Blanc/Lift/BrainChain/Witness/V370/World.lean
+new file mode 100644
+index 0000000..ae92303
+--- /dev/null
++++ b/Blanc/Lift/BrainChain/Witness/V370/World.lean
+@@ -0,0 +1,225 @@
++import Blanc.Lift.BrainChain.Witness.Static
++import Blanc.Lift.BrainChain.V370.Board.CheckTries
++import Blanc.Lift.BrainChain.V370.Board.FinalizeAll
++import Blanc.Lift.BrainChain.V370.Board.Verdict
++
++/-!
++# A world for the 3.7.0 task board
++
++The board's deployed runtime at its testnet address, with the token, staking contract and
++DecisionLog it names as immutables.  The token answers every call with the word 1, the staking
++contract with 32 zero bytes, and the DecisionLog is a stub (`decisionsCode`): `brain()` is the
++keeper, `owner()` is `admin`, `get(id)` is a confident yes recorded at `time0 - 5` about task 1 (a
++Grade for id 8, a Ruling otherwise), and `latestOf(_, kind)` is 8 for a Grade and 7 otherwise.
++
++A task record sits at `taskSlot id = keccak256(id ‖ 11)` in the layout of `TaskBoard.Task` (3.7.0):
++word 0 the poster, word 1 bounty, deadline, status and the accepted flag, word 2 the model, word 4
++the result hash, word 5 the submission, grade, dispute and post times, word 6 the payee, word 7 the
++fee recipient and thresholds, word 8 the windows, word 10 the statement hash, word 11 the held and
++verified flags.
++-/
++
++namespace Blanc.Lift.BrainChain.Witness.V370
++
++open Jaune Blanc Blanc.Lift Blanc.Lift.Witness Blanc.Lift.NodeWalk Blanc.Lift.BrainChain.V370.Board
++open Blanc.Lift.BrainChain.Witness Blanc.Lift.RunReplies
++
++def boardAdr : Adr := 0xD20f72a752FbDb136111e5c443e0ED4F94471b49
++def stakingAdr : Adr := 0xb770d0dcaf48e463e37aa04651e82b9a442ea7f1
++def tokenAdr : Adr := 0xc4ec72794bf3ce9ba1de4b38085464c2eb0cdcf2
++def decisionsAdr : Adr := 0xe6af592bd28ef095e5ba16af09efa03f7c5dee05
++def keeper : Adr := 0x000000000000000000000000000000000000c0de
++def admin : Adr := 0x000000000000000000000000000000000000ad31
++def poster : Adr := 0x000000000000000000000000000000000000a11c
++def payee : Adr := 0x000000000000000000000000000000000000b0b0
++def appellant : Adr := 0x000000000000000000000000000000000000a99e
++
++/-- The time of every witness block (14 November 2023). -/
++def time0 : Nat := 1700000000
++
++/-- The DecisionLog stub. -/
++def decisionsCode : ByteArray := ⟨#[
++  0x60, 0x00, 0x35, 0x60, 0xe0, 0x1c, 0x80, 0x63, 0xf9, 0x56, 0xd3, 0xaf, 0x14, 0x61, 0x00, 0x38,
++  0x57, 0x80, 0x63, 0x8d, 0xa5, 0xcb, 0x5b, 0x14, 0x61, 0x00, 0x56, 0x57, 0x80, 0x63, 0x95, 0x07,
++  0xd3, 0x9a, 0x14, 0x61, 0x00, 0x74, 0x57, 0x60, 0x24, 0x35, 0x60, 0x02, 0x14, 0x60, 0x07, 0x01,
++  0x60, 0x00, 0x52, 0x60, 0x20, 0x60, 0x00, 0xf3, 0x5b, 0x73, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0xde, 0x60, 0x00,
++  0x52, 0x60, 0x20, 0x60, 0x00, 0xf3, 0x5b, 0x73, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xad, 0x31, 0x60, 0x00, 0x52, 0x60,
++  0x20, 0x60, 0x00, 0xf3, 0x5b, 0x60, 0x04, 0x35, 0x60, 0x08, 0x14, 0x60, 0x03, 0x03, 0x60, 0x00,
++  0x52, 0x7f, 0xd7, 0xb6, 0x6a, 0x97, 0xdd, 0x6a, 0x40, 0xee, 0xa1, 0xc8, 0x5a, 0x25, 0xc5, 0xa3,
++  0xb0, 0x3c, 0xd8, 0x49, 0x12, 0x44, 0x28, 0x96, 0xae, 0x05, 0xf5, 0x9d, 0x95, 0x2c, 0xb2, 0x75,
++  0xa4, 0xba, 0x60, 0x20, 0x52, 0x60, 0x01, 0x60, 0x60, 0x52, 0x61, 0x27, 0x10, 0x60, 0x80, 0x52,
++  0x63, 0x65, 0x53, 0xf0, 0xfb, 0x60, 0xa0, 0x52, 0x60, 0xc0, 0x60, 0x00, 0xf3]⟩
++
++def decisionsTries : CodeTries decisionsCode 8 :=
++  CodeTries.ofCode decisionsCode 8 (by decide +kernel) (by decide +kernel)
++
++def accts : List (Adr × Acct) :=
++  [(boardAdr, codeAcct code), (stakingAdr, codeAcct returnZero), (tokenAdr, codeAcct returnOne),
++   (decisionsAdr, codeAcct decisionsCode)]
++
++def stakingChild : Child := ⟨returnZero, 3, returnZeroTries, 2⟩
++def tokenChild : Child := ⟨returnOne, 4, returnOneTries, 5⟩
++def decisionsChild (steps : Nat) : Child := ⟨decisionsCode, 8, decisionsTries, steps⟩
++
++/-- A root call from `caller` to the board. -/
++def boardMsg (writes : List ((Adr × B256) × B256)) (data : Bytes) (caller : Adr := keeper) : Msg :=
++  rootMsg (worldOf accts writes) time0 caller boardAdr code data 1000000
++
++def boardEntry (writes : List ((Adr × B256) × B256)) (data : Bytes) (caller : Adr := keeper) : Evm :=
++  rootEntry (boardMsg writes data caller) accts
++
++def boardCfg (writes : List ((Adr × B256) × B256)) (data : Bytes) (caller : Adr := keeper) : PCfg :=
++  rootCfg (boardMsg writes data caller) accts writes
++
++/-! ## Task records -/
++
++/-- Word 1: bounty, deadline, status, accepted flag. -/
++def taskWord (bounty deadline status accepted : Nat) : B256 :=
++  (bounty + deadline * 2 ^ 128 + status * 2 ^ 192 + accepted * 2 ^ 200).toB256
++
++/-- Word 5: submission, grade, dispute and post times. -/
++def timesWord (submitted graded disputed posted : Nat) : B256 :=
++  (submitted + graded * 2 ^ 64 + disputed * 2 ^ 128 + posted * 2 ^ 192).toB256
++
++/-- Word 8: grade, dispute and rule windows. -/
++def windowsWord (grade dispute rule : Nat) : B256 :=
++  (grade + dispute * 2 ^ 64 + rule * 2 ^ 128).toB256
++
++/-- Word 11: the held and verified flags. -/
++def flagsWord (held verified : Nat) : B256 := (held + verified * 2 ^ 8).toB256
++
++/-- Task 1 with record word 1 `w`: posted by `poster`, delivered by `payee` (its model id is the
++payee's account), past every window but the given ones, the guard slot at 1. -/
++def task1 (w : B256) (times : B256 := timesWord (time0 - 100) (time0 - 100) (time0 - 100) 0)
++    (windows : B256 := 0) (statement : B256 := 0) (flags : B256 := 0) (result : B256 := 0x5e5) :
++    List ((Adr × B256) × B256) :=
++  [((boardAdr, 0), 1), ((boardAdr, taskSlot 1), poster.toB256), ((boardAdr, taskSlot 1 + 1), w),
++   ((boardAdr, taskSlot 1 + 2), payee.toB256), ((boardAdr, taskSlot 1 + 4), result),
++   ((boardAdr, taskSlot 1 + 5), times), ((boardAdr, taskSlot 1 + 6), payee.toB256),
++   ((boardAdr, taskSlot 1 + 8), windows), ((boardAdr, taskSlot 1 + 10), statement),
++   ((boardAdr, taskSlot 1 + 11), flags)]
++
++/-! ## Calldata -/
++
++def word (n : Nat) : Bytes := (Nat.toB256 n).toBytes
++
++/-- `finalize(id)`. -/
++def finalizeData (id : Nat) : Bytes := [0x05, 0x26, 0x1a, 0xea] ++ word id
++
++/-- A 65-byte signature `r ‖ s ‖ v` as a `bytes` argument's length and padded body. -/
++def sigTail (r s v : Nat) : Bytes := word 65 ++ word r ++ word s ++ [v.toUInt8] ++ List.replicate 31 0
++
++/-- `proveVerdict(id, signature)`. -/
++def proveData (id r s v : Nat) : Bytes := [0x67, 0xd3, 0x3e, 0xcc] ++ word id ++ word 0x40 ++ sigTail r s v
++
++/-- `gradeWithVerdict(id, decisionId, signature)`. -/
++def gradeVData (id did r s v : Nat) : Bytes :=
++  [0x27, 0x1c, 0x20, 0xca] ++ word id ++ word did ++ word 0x60 ++ sigTail r s v
++
++/-- `grade(id, decisionId)`. -/
++def gradeData (id did : Nat) : Bytes := [0x5c, 0x2b, 0x4f, 0xcf] ++ word id ++ word did
++
++/-! ## Witness plumbing -/
++
++/-- The `CALL` on the stack sends no ether to `tok` with calldata `transfer(dst, value)`. -/
++def transferCheck (d : Devm) (tok dst value : B256) : Bool :=
++  match d.stack with
++  | _ :: t :: v :: i :: n :: _ :: _ :: _ =>
++    decide (t = tok) && decide (v = 0) &&
++      decide ((d.memory.read i.toNat n.toNat).1 = transferInput dst value)
++  | _ => false
++
++theorem transferAt_of_check {d : Devm} {tok dst value : B256}
++    (h : transferCheck d tok dst value = true) : TransferAt d tok dst value := by
++  unfold transferCheck at h
++  split at h
++  · rename_i g t v i n o m S hs
++    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
++    obtain ⟨⟨rfl, rfl⟩, hm⟩ := h
++    exact ⟨g, i, n, o, m, S, hs, hm⟩
++  · cases h
++
++/-- The root call's entry and shape. -/
++def EntryFacts (writes : List ((Adr × B256) × B256)) (data : Bytes) (caller : Adr) (sel : B256) :
++    Prop :=
++  frameEnterS (Frame.ofCall (boardMsg writes data caller)) (acctShadowOf accts) =
++      .run (boardEntry writes data caller) ∧
++    RootShape (boardEntry writes data caller) code sel ∧
++    (boardEntry writes data caller).sta.currentTarget = boardAdr
++
++/-- A word of the board's storage as the root reads it. -/
++theorem task_word {writes : List ((Adr × B256) × B256)} {data : Bytes} {caller : Adr}
++    {R : Exec.Deriv} {k w : B256} (htgt : R.sevm.currentTarget = boardAdr)
++    (hstor : ∀ k, R.devm.getStorVal boardAdr k = lookupS (boardCfg writes data caller).stor boardAdr k)
++    (hw : lookupS (boardCfg writes data caller).stor boardAdr k = w) :
++    R.devm.getStorVal R.sevm.currentTarget k = w := by
++  rw [htgt]; exact (hstor k).trans hw
++
++/-- What the kernel checks of a board call that runs, as `ps`, to a `CALL` at `c`. -/
++def CallFacts (writes : List ((Adr × B256) × B256)) (data : Bytes) (sel : B256) (ps : List Seg)
++    (c : PCfg) (caller : Adr := keeper) : Prop :=
++  EntryFacts writes data caller sel ∧
++    runSegs codeTries (boardEntry writes data caller).sta ps (boardCfg writes data caller) = some c ∧
++    decodeT 15 codeTries.bytes c.pc = some (.next (.exec .call))
++
++theorem call_witness {writes : List ((Adr × B256) × B256)} {data : Bytes} {sel : B256}
++    {ps : List Seg} {c : PCfg} {caller : Adr} (h : CallFacts writes data sel ps c caller) :
++    ∃ R N : Exec.Deriv, FrameShape R code sel ∧ R.sevm = (boardEntry writes data caller).sta ∧
++      R.sevm.currentTarget = boardAdr ∧
++      (∀ k, R.devm.getStorVal boardAdr k = lookupS (boardCfg writes data caller).stor boardAdr k) ∧
++      CallReplies R N ∧ Exec.Deriv.ParentPrefix R N ∧ Ninst.At N.sevm.code N.pc (.exec .call) ∧
++      N.devm = c.devm := by
++  obtain ⟨⟨he, hshape, htgt⟩, hsegs, hdec⟩ := h
++  obtain ⟨R, N, hfs, hRs, hstor, hrep, hRN, hNs, hNpc, hNd, -⟩ := frame_witness rfl he hshape hsegs
++  refine ⟨R, N, hfs, hRs, hRs ▸ htgt, fun k => hstor boardAdr k, hrep, hRN, ?_, hNd⟩
++  rw [hNs, hfs.2.1, hNpc]
++  exact decodeT_sound codeTries hdec
++
++def haltOk : PRes → Bool
++  | .halt (.ok _) => true
++  | _ => false
++
++def haltErr : PRes → Bool
++  | .halt (.error _) => true
++  | _ => false
++
++def postOf : PRes → Devm
++  | .halt (.ok post) => post
++  | _ => default
++
++theorem of_haltOk {r : PRes} (h : haltOk r = true) : ∃ post, r = .halt (.ok post) := by
++  unfold haltOk at h
++  split at h
++  · exact ⟨_, rfl⟩
++  · cases h
++
++theorem of_haltErr {r : PRes} (h : haltErr r = true) : ∃ e, r = .halt (.error e) := by
++  unfold haltErr at h
++  split at h
++  · exact ⟨_, rfl⟩
++  · cases h
++
++/-- What the kernel checks of a board call that runs, as `ps` and then `n` steps, to its halt. -/
++def HaltFacts (writes : List ((Adr × B256) × B256)) (data : Bytes) (sel : B256) (ps : List Seg)
++    (c : PCfg) (n : Nat) (caller : Adr := keeper) : Prop :=
++  EntryFacts writes data caller sel ∧
++    runSegs codeTries (boardEntry writes data caller).sta ps (boardCfg writes data caller) = some c ∧
++    haltOk (pwalkH (.avoid 0) codeTries (boardEntry writes data caller).sta (noExecT codeTries) n
++      c) = true
++
++theorem halt_witness {writes : List ((Adr × B256) × B256)} {data : Bytes} {sel : B256}
++    {ps : List Seg} {c : PCfg} {n : Nat} {caller : Adr} (h : HaltFacts writes data sel ps c n caller) :
++    ∃ (R : Exec.Deriv) (post : Devm), FrameShape R code sel ∧
++      R.sevm = (boardEntry writes data caller).sta ∧ R.sevm.currentTarget = boardAdr ∧
++      (∀ k, R.devm.getStorVal boardAdr k = lookupS (boardCfg writes data caller).stor boardAdr k) ∧
++      R.exn = .ok post ∧ FrameStaticReplies R ∧
++      post = postOf (pwalkH (.avoid 0) codeTries (boardEntry writes data caller).sta
++        (noExecT codeTries) n c) := by
++  obtain ⟨⟨he, hshape, htgt⟩, hsegs, hok⟩ := h
++  obtain ⟨post, hw⟩ := of_haltOk hok
++  obtain ⟨R, hfs, hRs, hstor, hex, hst⟩ := frame_witness_static rfl he hshape hsegs hw
++  exact ⟨R, post, hfs, hRs, hRs ▸ htgt, fun k => hstor boardAdr k, hex, hst, by rw [hw]; rfl⟩
++
++end Blanc.Lift.BrainChain.Witness.V370
+-- 
+2.50.1 (Apple Git-155)
+
