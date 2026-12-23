@@ -12,7 +12,7 @@ set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=0cfa8e9aabce83ea13df1ab313d22e687d64b927
+PROOF_HEAD=9d3e5778f92e4feb4767ae25145e12a4f98d7964
 CHAIN_ID=0x430e7
 RPC_URL=${RPC_URL:-https://rpc.usebrainchain.com}
 ELAN_INIT=https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
@@ -64,6 +64,12 @@ MODULES=(
   Blanc.Lift.BrainChain.Board.RecordDecode Blanc.Lift.BrainChain.Board.MemLemmas
   Blanc.Lift.BrainChain.Board.TailLog Blanc.Lift.BrainChain.Board.RulingLog
   Blanc.Lift.BrainChain.Board.RulePaysLog Blanc.Lift.BrainChain.Board.AppealLog
+  Blanc.Lift.RunReplies Blanc.Lift.RunRepliesRefute Blanc.Lift.BrainChain.Board.Premises
+  Blanc.Lift.BrainChain.Witness.Kit Blanc.Lift.BrainChain.Witness.Lifted
+  Blanc.Lift.BrainChain.Witness.World Blanc.Lift.BrainChain.Witness.BoardWorld
+  Blanc.Lift.BrainChain.Witness.BoardFinalize Blanc.Lift.BrainChain.Witness.BoardRule
+  Blanc.Lift.BrainChain.Witness.BoardGuards Blanc.Lift.BrainChain.Witness.Lemmas
+  Blanc.Lift.BrainChain.Witness.Gate Blanc.Lift.BrainChain.Witness.Executor
 )
 
 START=$SECONDS
