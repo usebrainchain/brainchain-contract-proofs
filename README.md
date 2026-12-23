@@ -1,6 +1,6 @@
 # BrainChain contract proofs
 
-Lean proofs, checked by the Lean kernel against the bytes deployed on BrainChain mainnet, of who controls BrainChain's task board and its decision executor. Through the GuardianGate, BrainChain's owners can pause and unpause the board, the watcher can only pause, and only the owners can replace the watcher. On the board itself, only its guardian or its owner can change the paused flag, and only the owner can replace either of them. At the decision executor, only the guardian can veto a queued change, only the admin can clear a veto or replace the guardian, a change runs only while it is neither executed nor vetoed and only between its time lock's end and 14 days after, and it is marked executed before it makes its call.
+Lean proofs, checked by the Lean kernel against the bytes deployed on BrainChain mainnet, of who controls BrainChain's task board and its decision executor. Through the GuardianGate, BrainChain's owners can pause and unpause the board, the watcher can only pause, and only the owners can replace the watcher. On the board itself, only its guardian or its owner can change the paused flag, and only the owner can replace either of them. At the decision executor, only the guardian can veto a queued change, only the admin can clear a veto or replace the guardian, a change runs only while it is neither executed nor vetoed and only between its time lock's end and 14 days after, and it is marked executed before it makes its call. On the task board, a task's bounty is paid out, less the fee, only when its stored grade or ruling accepted the work, and otherwise it can only go back to the poster; a ruling or an appeal ruling settles the task only as the DecisionLog's record says. Each theorem with premises is checked together with a run of the deployed code in which its case happens.
 
 The proofs are built on [Blanc](https://github.com/skbaek/blanc) by skbaek, which lifts deployed EVM bytecode into Lean and proves theorems about it, and on Blanc's EVM semantics, [Jaune](https://github.com/skbaek/jaune). Blanc is MIT licensed; its license is in `LICENSE-BLANC`. This repository holds our patches on top of Blanc commit `bdb2984`, a script that rebuilds and checks them from scratch, the statements as contract property kits for BrainChain's public checker, [lean-check](https://github.com/usebrainchain/lean-check), and the controls run alongside them.
 
@@ -32,12 +32,15 @@ Every theorem except the two storage-write theorems is about one execution frame
 
 1. `F` starts at pc 0 of the certified bytes (`F.sevm.code = code`) with an empty stack and empty memory. Every fresh call frame starts this way.
 2. The first four bytes of calldata are the entry point's selector. The rest of the calldata is unconstrained.
-3. The frame finishes normally (`F.exn = .ok post`). A frame that ends in `REVERT` or an exceptional halt has no such result.
-4. The fork is one Blanc covers: Prague, Osaka, BPO1 or BPO2.
+3. The fork is one Blanc covers: Prague, Osaka, BPO1 or BPO2.
+
+The theorems in the first table below also assume that the frame finishes normally (`F.exn = .ok post`); a frame that ends in `REVERT` or an exceptional halt has no such result. The theorems about every external instruction or every `CALL` a frame executes hold whether or not the frame later succeeds.
+
+The payment theorems that can reach a payout (all but `finalize_refunds_poster` and the two status 6 and 7 theorems) also assume that every reply the frame received from its own earlier `CALL`s and `STATICCALL`s is shorter than 2^200 bytes. The EVM's gas rule guarantees this for any real run; the model does not track it. The bound covers only the replies the frame itself received: the same bound taken over every possible run of a call would be false, as `runFree_replies_refuted` shows.
 
 The storage-write theorems are about every `SSTORE` step on the same-frame chain of a frame that starts at pc 0 of the certified bytes, on a covered fork, whether or not that frame later reverts.
 
-`execute_requires_open_change` has one more premise: the change record's third word is not slot 0. The executor reads it after its reentrancy guard has written slot 0, and only a Keccak-256 output of `2^256 - 2` would make the two the same.
+`execute_requires_open_change` has one more premise: the change record's third word is not slot 0. The executor reads it after its reentrancy guard has written slot 0, and only a Keccak-256 output of `2^256 - 2` would make the two the same. The board's `finalize` theorems have the same premise for the task record's second word, and, where a ruled or appealed task is covered, for the appeal record.
 
 Nothing is assumed about the caller, the call value, the contract's storage or the rest of the world.
 
@@ -59,9 +62,10 @@ Nothing is assumed about the caller, the call value, the contract's storage or t
 | executor | `Executor.setGuardian_requires_admin` | `setGuardian(address)` | the same `owner()` answer |
 | executor | `Executor.execute_requires_open_change` | `execute(id)` | in the starting storage, change `id`'s `executed` and `vetoed` flags are 0, and the block time is at least its `eta` and at most `eta + 1,209,600` seconds (14 days) |
 
-| Contract | Lean name | For every external instruction a frame running `execute(id)` executes, whether or not the frame later succeeds |
+| Contract | Lean name | For every external instruction a frame running the entry point executes, whether or not the frame later succeeds |
 |---|---|---|
-| executor | `Executor.execute_marks_before_call` | it is a `CALL`, and the storage it runs over holds change `id`'s record word with `executed` set to 1 and every other byte as the frame found it (`markExecuted`) |
+| executor | `Executor.execute_marks_before_call` | in `execute(id)`, it is a `CALL`, and the storage it runs over holds change `id`'s record word with `executed` set to 1 and every other byte as the frame found it (`markExecuted`) |
+| board | `Board.finalize_never_calls_status6`, `Board.finalize_never_calls_status7` | in `finalize(id)` on a task stored as paid or refunded, there is none: no `CALL`, `STATICCALL` or other call |
 
 | Contract | Lean name | For every `SSTORE` a frame running the bytes executes |
 |---|---|---|
@@ -74,7 +78,11 @@ The payment theorems are about every `CALL` a frame executes, whether or not the
 | Contract | Lean name | For every `CALL` a frame running the entry point executes |
 |---|---|---|
 | board | `Board.finalize_refunds_poster` | in `finalize(id)` on a task stored as open, hired or submitted, it is the staking release or the transfer of the task's funds back to the poster |
-| board | `Board.finalize_no_call_status6`, `Board.finalize_no_call_status7` | in `finalize(id)` on a task stored as paid or refunded, there is none |
+| board | `Board.finalize_pays_on_acceptance` | in `finalize(id)` on a task in any status, it is the staking release, the refund to the poster, the fee and the payee's transfer, or for an appealed task the appeal bond's transfer to the appellant; the fee and payee transfers happen only when the stored acceptance or ruling flag is set, and a paid or refunded task makes no call |
+| board | `Board.rule_pays_on_ruling_by_log` | in `rule(id, decisionId)`, it is the staking release, the refund to the poster, or the fee and payee transfers, for a flag computed from the record the DecisionLog returned, after the board checked that the caller is the brain the DecisionLog names |
+| board | `Board.ruleAppeal_pays_on_ruling_by_log` | in `ruleAppeal(id, decisionId)`, it is the appeal bond's transfer or a settlement whose flag is computed from the DecisionLog's second record |
+
+`Board.finalize_pays_graded`, `finalize_pays_disputed`, `finalize_pays_ruled` and `finalize_pays_appealed` state the settlement rule for one status each, and `Board.rule_pays_on_ruling` and `Board.ruleAppeal_pays_on_ruling` state the ruling rule with the flag as the board read it.
 
 The `paused` argument, and the change `id`, is the calldata word at offset 4, as the ABI decoder reads it; for `paused` the decoder also requires it to be 0 or 1. The `owner()` conclusions have the form of the stock token proofs' role conclusions: they fix what the DecisionLog answers over the frame's starting state and say nothing about its code.
 
@@ -86,24 +94,26 @@ Read together: through the gate, a pause needs the owners' account or the watche
 - **That a change runs at most once, across history.** `execute_requires_open_change` says a change runs only while its `executed` flag is clear, and `execute_marks_before_call` that the run sets it before its call, so the call runs over storage in which a second `execute` of the same change cannot succeed. Two steps are not Lean theorems: that `executedOf (markExecuted w) = 1` for every word `w` (both are defined byte by byte; the step is a word fact about division and masks that the libraries here do not supply), and the history invariant that nothing clears the flag afterwards (`queue` writes only fresh records, under a counter). The same holds for a veto: the change's own `vetoed` flag is checked; that `veto` sets it and nothing clears it is not proved.
 - **The veto by function.** `execute` also refuses a change whose function on its target a veto has shut (`vetoed[target][selector]`). That lookup runs on every path both execute theorems follow, but neither states anything about it: the selector is read from the stored calldata (short or long `bytes` encoding) by a routine (entry 65) the walks cross without following, so the slot looked up is not tied to the change's data.
 - **The DecisionLog and the timelock.** The admin conclusions fix what the DecisionLog's `owner()` answers, whatever its code. That its owner is the admin timelock, and that the owners propose there with a 48-hour delay, are readings by `scripts/seats.sh`.
-- **Payments after acceptance or a ruling.** The payment theorems cover the refund of a task stored as open, hired or submitted, and a task already paid or refunded. They do not cover the payout of an accepted task or the payouts a ruling or an appeal ruling sets off, and the board's balance as an invariant over its history is not proved. See [Payments](#payments).
+- **Payments, the remaining parts.** The payment theorems do not tie the DecisionLog record's subject word to the task, do not name the appeal bond's recipient in `ruleAppeal`, and say nothing about storage across transactions, so the balance of the board as an invariant over its history is not proved. See [Payments](#payments).
+- **What the runs show.** The runs checked with each theorem execute the deployed bytes in worlds built for the purpose: the payment token answers `true`, the staking contract answers with zero bytes and the DecisionLog is a short stub with fixed answers. They show that each theorem's premises can all hold and that its case can happen on these bytes, not that it happened on chain.
 - **What the call does after its check.** No theorem says what a successful call writes, apart from the two storage-write theorems, or that the gate passes the same `paused` value on to the board.
-- **Liveness.** No theorem says an authorised call succeeds. `tests/` runs the deployed gate bytes in Foundry: the owners' account can unpause; a stranger and the watcher cannot.
+- **Liveness.** No theorem says an authorised call always succeeds; the runs checked with the guard theorems show one succeeding in a world built for it. `tests/` runs the deployed gate bytes in Foundry: the owners' account can unpause; a stranger and the watcher cannot.
 - **Other frames.** Each theorem is about one frame. A write to the board's storage from a frame that runs other code, which only a `DELEGATECALL` or `CALLCODE` from the board itself could create, is not covered; the board's certificate contains neither instruction.
 - **The chain.** BrainChain is an Arbitrum Orbit chain. Reading the theorems as statements about it assumes it executes these opcodes as the modelled Ethereum forks do.
 
 ## Payments
 
-The task board's payment theorems are about every `CALL` a `finalize(id)` frame executes. On a task stored as open, hired or submitted, `Board.finalize_refunds_poster` shows that the only calls are the staking release and the transfer of the task's funds back to the poster. On a task stored as paid or refunded, `Board.finalize_no_call_status6` and `Board.finalize_no_call_status7` show that there is no call at all.
+The task board pays a task's funds to its payee only when the task was accepted or a ruling went its way, and otherwise refunds the poster. That rule is proved per entry point: `Board.finalize_pays_on_acceptance` for settlement in every stored status, and `Board.rule_pays_on_ruling_by_log` and `Board.ruleAppeal_pays_on_ruling_by_log` for the payouts a ruling or an appeal ruling sets off, with the flag computed from what the DecisionLog returned. A task stored as paid or refunded makes no call of any kind in `finalize` (`Board.finalize_never_calls_status6`, `Board.finalize_never_calls_status7`).
 
-The statements rest on `ReachKit.lean`, which walks a frame's prefix to any external instruction it executes, and on lemmas for the safe-transfer helper (`safeTransfer_call`) and the refund arm of a settlement (`settle_refund`). Two more lemmas describe the appeal bond's payout (`bond114_call`, `bond114_gen_call`), and `req148_inside` shows that the board's ruling check reaches no external instruction other than a `STATICCALL`. Their premises are listed in `CLAIMS.md`.
+The statements rest on `ReachKit.lean`, which walks a frame's prefix to any external instruction it executes, and on lemmas for the safe-transfer helper (`safeTransfer_call`, `safeTransfer_returned`), the settlement arms (`settle_refund`, `settle_pay`), the appeal bond's payout (`bond114_call`, `bond114_gen_call`, `bond114_gen_returned`) and the DecisionLog reads (`req148_inside`, `req148_returned`, `req148F_returned`). The lemmas are stated for any step relation and bound the replies of the steps they are given; the `finalize`, `rule` and `ruleAppeal` theorems give them only the frame's own steps. Their premises are listed in `CLAIMS.md`.
 
-Proofs that the board pays an accepted task to the account that delivered the work, and pays a ruling or an appeal ruling as the DecisionLog's record says, are in progress. The board's balance as an invariant across transactions needs a history argument over every entry point and is not proved.
+Not proved: that the record the DecisionLog returns names this task as its subject, the appeal bond's recipient in `ruleAppeal`, and the board's balance as an invariant across transactions, which needs a history argument over every entry point.
 
 ## How it was checked
 
-- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 28 theorems in `lean/Axioms.lean`, fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
+- **No `sorry` and no new axioms.** `check.sh` prints `#print axioms` for each of the 111 entries in `lean/Axioms.lean` (the 42 theorems in `CLAIMS.md`, the 66 runs checked with them, `runFree_replies_refuted` and two weaker forms of the status 6 and 7 theorems), fails on any axiom beyond `propext`, `Classical.choice` and `Quot.sound`, and scans every module the patches add for `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `axiom`, `opaque` and `unsafe`.
 - **Kernel replay.** Every module the patches add is replayed declaration by declaration with `leanchecker`.
+- **A run for each theorem.** For every theorem with premises, `lean/Claims.lean` also pins two runs of the deployed bytes, each walked step by step by the kernel (`decide +kernel` or kernel `rfl`) and replayed with `leanchecker`: one in which all of the theorem's premises hold at once, and one in which they hold in the case the theorem is about, such as a finalize or a ruling that pays, a guarded call that succeeds or a write that happens. The run enters the contract's code from a world that holds the contracts it calls, and every step is Jaune's.
 - **Exact statements.** `lean/Claims.lean` restates every theorem and every definition its statement unfolds to, and `check.sh` elaborates it against the fresh build, so a weakened statement fails.
 - **The bytes are the chain's.** `check.sh` prints the certified bytes from Lean, hashes them and compares them with `eth_getCode` on chain 274663.
 - **Statement mutants.** One hundred copies of the proof modules (S1 to S100), each with one change to what a theorem states and the original proofs, were elaborated: the owners' or the DecisionLog's address moved by one, a seat read from the wrong slot, a selector swapped, a seat dropped from a conclusion or swapped for another, the change record read from the wrong mapping or the wrong byte, the grace period shortened by a second, the executed mark moved to another byte, a payee, a refund recipient or a ruling flag replaced, among others. Every copy was rejected (`controls/statement-mutants.py`); five of them (S27, S32, S79, S82, S83) by the elaborator's step budget rather than a type error. Fourteen bytecode mutants in `controls/` each change one byte of a deployed contract; the lifter still certifies the changed bytes and the proof it targets fails on them.
@@ -113,9 +123,9 @@ Proofs that the board pays an accepted task to the account that delivered the wo
 
 ## Running the check
 
-`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `63a8b91`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
+`./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `9d3e577`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
 
-`VERIFIED.md` records a run: 4 min 53 s on 8 cores with the toolchain and Mathlib cache already downloaded. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
+`VERIFIED.md` records a run: 19 min 37 s on a 12-core Mac replaying one module at a time, with the toolchain, the Mathlib cache and the built modules already on the machine. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
 
 `controls/` holds the statement mutants and the bytecode mutants; run them from `work/blanc` after a check. `tests/` holds the Foundry run of the deployed gate bytes and the mutant (`forge test` in `tests/`). `scripts/rebuild.sh` rebuilds the contracts from source and compares them with `onchain/`; `scripts/seats.sh` reads the seats.
 
@@ -129,14 +139,14 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
   BrainChainKit.Gate.unpause_requires_safe ../brainchain-contract-proofs/kits/gate/solutions/unpause_requires_safe.lean
 ```
 
-`kits/*/verdicts.json` records the checker's answer for every theorem.
+`kits/board-payments`, `kits/board-acceptance`, `kits/board-ruling` and `kits/board-ruling-log` hold the payment theorems in the same format. `kits/*/verdicts.json` records the checker's answer for every theorem.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `check.sh` | the one-command check |
-| `lean/patches/` | six commits on top of Blanc `bdb2984`, as `git format-patch` output |
+| `lean/patches/` | twenty-one commits on top of Blanc `bdb2984`, as `git format-patch` output |
 | `lean/Claims.lean` | the exact statements, pinned |
 | `lean/Axioms.lean` | `#print axioms` for every headline theorem |
 | `lean/CodeHex.lean` | prints the certified bytes |
@@ -157,4 +167,4 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 
 ## Why patches on Blanc
 
-The Lean work is six commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `63a8b91ff4956cdd9b47d31520e351b7c9f67eb2` hash for hash, and `check.sh` stops if it does not.
+The Lean work is twenty-one commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `9d3e5778f92e4feb4767ae25145e12a4f98d7964` hash for hash, and `check.sh` stops if it does not.
