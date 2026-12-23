@@ -13,15 +13,17 @@ second word the bounty (low 16 bytes), the status (byte 24) and the accepted fla
 appeal record sits at `keccak256(id ‖ 11)`: its second word holds the appellant, its third the
 appeal bond, and byte 18 of its first word the ruling's payment flag. The premises are those of
 the GuardianGate kit, with the task stored in a status from 1 to 9, the record slots not in slot 0
-(which the reentrancy guard writes) and no reply to a `CALL` or `STATICCALL` of the frame 2^200
-bytes or longer (the EVM's gas rule guarantees it; the model does not). The statement is about
+(which the reentrancy guard writes) and every reply the frame receives from its own `CALL` and
+`STATICCALL` nodes before `N` shorter than 2^200 bytes (`CallReplies R N`; the EVM's gas rule
+guarantees it, the model does not). The statement is about
 every `CALL` a frame running `finalize(id)` executes (`N` on the frame's own chain, at an
 instruction `.exec x`), whether or not the frame later succeeds: by the stored status it is the
 release call to the staking contract, a refund to the poster, the fee and payee transfers of a
 payout (only when the stored accepted or ruling flag is nonzero), or the appeal bond's transfer to
 the appellant. A task stored as Paid or Refunded (6, 7) makes no call. Nothing is claimed about
-the record fields being rewritten between calls, nor about the ruling flag and the bounty an
-appealed task's settlement reads after its bond transfer.
+the record fields being rewritten between calls. The ruling flag and the bounty an appealed task's
+settlement reads after its bond transfer are read from the world at a node of the frame's own run
+(`RunNode`), and are not claimed to equal what `finalize` started with.
 
 `finalize_pays_on_acceptance` is proved in usebrainchain/brainchain-contract-proofs and is the
 reference.
@@ -29,7 +31,7 @@ reference.
 
 namespace BrainChainKit.BoardAcceptance
 
-open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain.Board
+open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.BrainChain.Board Blanc.Lift.RunReplies
 
 theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
     (pc : R.pc = 0) (onCode : R.sevm.code = code)
@@ -56,8 +58,7 @@ theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 8 ∨
       statusOf (R.devm.getStorVal R.sevm.currentTarget
         (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9)
-    (hrep : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .call) d' → d'.returnData.length < 2 ^ 200)
-    (hrepS : ∀ {d d' : Devm}, Ninst.Run R.sevm d (.exec .staticcall) d' → d'.returnData.length < 2 ^ 200)
+    (replies : CallReplies R N)
     (chain : Exec.Deriv.ParentPrefix R N) {x : Xinst}
     (external : Ninst.At N.sevm.code N.pc (.exec x)) :
     x = .call →
@@ -79,7 +80,7 @@ theorem finalize_pays_on_acceptance {R N : Exec.Deriv}
           (ruledOf (R.devm.getStorVal R.sevm.currentTarget (mapSlot (Sevm.argWord R.sevm 0) 11)))
           (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1))) ∨
       (statusOf (R.devm.getStorVal R.sevm.currentTarget (taskSlot (Sevm.argWord R.sevm 0) + 1)) = 9 ∧
-        AppealOutcome R.sevm N.devm (taskSlot (Sevm.argWord R.sevm 0))
+        AppealOutcome R N (taskSlot (Sevm.argWord R.sevm 0))
           (mapSlot (Sevm.argWord R.sevm 0) 11))) := sorry
 
 end BrainChainKit.BoardAcceptance

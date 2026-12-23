@@ -13,7 +13,7 @@ set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=ea0cea0c0ea83eb9b394b988c664f06a59b58c1e
+PROOF_HEAD=0424a0c62d0aa7b401162e910b9f7a0f25b087f7
 CHAIN_ID=0x430e7
 CHAIN_DEC=274663
 USER_RPC_URL=${RPC_URL:-}
@@ -31,7 +31,7 @@ CONTRACTS=(
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Where the set's statements, axioms list and deployed bytes live; modules of other sets are not replayed.
 SETDIR=$ROOT
-OTHER_SETS='^Blanc/Lift/BrainChain/(V370|Log|LogWs)/'
+OTHER_SETS='^Blanc/Lift/BrainChain/(V370|Log|LogWs|Witness/V370)/'
 WORK=${WORK:-$ROOT/work}
 SRC=$WORK/blanc
 LOGS=$WORK/logs
@@ -71,6 +71,13 @@ MODULES=(
   Blanc.Lift.BrainChain.Board.RecordDecode Blanc.Lift.BrainChain.Board.MemLemmas
   Blanc.Lift.BrainChain.Board.TailLog Blanc.Lift.BrainChain.Board.RulingLog
   Blanc.Lift.BrainChain.Board.RulePaysLog Blanc.Lift.BrainChain.Board.AppealLog
+  Blanc.Lift.RunReplies Blanc.Lift.RunRepliesRefute Blanc.Lift.BrainChain.Board.Premises
+  Blanc.Lift.BrainChain.Witness.Kit Blanc.Lift.BrainChain.Witness.Lifted
+  Blanc.Lift.BrainChain.Witness.World Blanc.Lift.BrainChain.Witness.Static
+  Blanc.Lift.BrainChain.Witness.BoardWorld
+  Blanc.Lift.BrainChain.Witness.BoardFinalize Blanc.Lift.BrainChain.Witness.BoardRule
+  Blanc.Lift.BrainChain.Witness.BoardGuards Blanc.Lift.BrainChain.Witness.Lemmas
+  Blanc.Lift.BrainChain.Witness.Gate Blanc.Lift.BrainChain.Witness.Executor
 )
 
 case $SET in

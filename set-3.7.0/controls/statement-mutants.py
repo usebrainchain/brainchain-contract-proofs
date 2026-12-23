@@ -15,7 +15,8 @@ Two 3.6.0 statements were restated for the final 3.7.0 bytes, and their mutants 
 `pausedWord_writes` is `pausedWord_writes_posts` (S012 leaves out setGuardian there) and
 `execute_marks_before_call` is `execute_marks_before_calls` (S020 claims every external
 instruction is a STATICCALL). Then the 3.7.0 additions below: the board's verdict signer and its
-admin, the restated executor theorem, and worker staking.
+admin, the restated executor theorem, worker staking, and the verdict theorems' replies, nodes and
+premises.
 
 Exits 0 when every mutant is rejected, 1 when one elaborates or no longer applies.
 """
@@ -159,6 +160,19 @@ MUTANTS += [
     ("3.7.0: the signed worker claimed for any worker id", "V370/Board/VerdictWorker.lean",
      "(workerIdWord F.sevm F.devm (Sevm.argWord F.sevm 0) >>> 160 = 0 →\n          workerIdWord",
      "(workerIdWord"),
+    ("3.7.0: the signer's reply at no node of the run", "V370/Board/Verdict.lean",
+     "StaticReply F H ecrecoverAdr input out ∧", "StaticReply H H ecrecoverAdr input out ∧"),
+    ("3.7.0: the signed digest's reply at no node of the run", "V370/Board/VerdictDigest.lean",
+     "        StaticReply F H ecrecoverAdr input out ∧", "        StaticReply H H ecrecoverAdr input out ∧"),
+    ("3.7.0: the signed worker's reply at no node of the run", "V370/Board/VerdictWorker.lean",
+     "        StaticReply F H ecrecoverAdr input out ∧", "        StaticReply H H ecrecoverAdr input out ∧"),
+    ("3.7.0: verified rulings: reply premise up to the frame's first node", "V370/Board/VerdictRule.lean",
+     "    (replies : CallReplies R N)\n", "    (replies : CallReplies R R)\n"),
+    ("3.7.0: verified rulings: accepted flag read after the call", "V370/Board/VerdictRule.lean",
+     "      RunNode R N F₃ ∧\n      (pay = acceptedOf", "      RunNode N R F₃ ∧\n      (pay = acceptedOf"),
+    ("3.7.0: address 1 answers as the precompile even when delegated", "V370/Board/Premises.lean",
+     "      (getDelegatedCodeAddress (G.devm.getCode 1) = none → out = ecrecoverOutput input) := by",
+     "      out = ecrecoverOutput input := by"),
 ]
 
 

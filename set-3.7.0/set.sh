@@ -5,7 +5,7 @@
 CHAIN_ID=0x430c6
 CHAIN_DEC=274630
 RPC_URL=${USER_RPC_URL:-https://rpc.testnet.usebrainchain.com}
-OTHER_SETS='^Blanc/Lift/BrainChain/(Gate|GateWs|Board|BoardWs|Executor)/'
+OTHER_SETS='^Blanc/Lift/BrainChain/((Gate|GateWs|Board|BoardWs|Executor)/|Witness/(BoardWorld|BoardFinalize|BoardRule|BoardGuards|Lemmas|Gate|Executor)\.lean$)'
 
 # name, address, runtime size, runtime sha256
 CONTRACTS=(
@@ -43,4 +43,9 @@ MODULES=(
   Blanc.Lift.BrainChain.V370.Staking.Check Blanc.Lift.BrainChain.V370.Staking.Jumps
   Blanc.Lift.BrainChain.V370.StakingWs.Ann Blanc.Lift.BrainChain.V370.StakingWs.Check0 Blanc.Lift.BrainChain.V370.StakingWs.Check1 Blanc.Lift.BrainChain.V370.StakingWs.Check2 Blanc.Lift.BrainChain.V370.StakingWs.Check3 Blanc.Lift.BrainChain.V370.StakingWs.Check
   Blanc.Lift.BrainChain.V370.Staking.Guards Blanc.Lift.BrainChain.V370.Staking.Writes
+  Blanc.Lift.RunReplies Blanc.Lift.RunRepliesRefute Blanc.Lift.BrainChain.V370.Board.Premises
+  Blanc.Lift.BrainChain.Witness.Kit Blanc.Lift.BrainChain.Witness.Lifted Blanc.Lift.BrainChain.Witness.World Blanc.Lift.BrainChain.Witness.Static
+  Blanc.Lift.BrainChain.Witness.V370.World Blanc.Lift.BrainChain.Witness.V370.Finalize Blanc.Lift.BrainChain.Witness.V370.Rule Blanc.Lift.BrainChain.Witness.V370.Verdict
+  Blanc.Lift.BrainChain.Witness.V370.Guards Blanc.Lift.BrainChain.Witness.V370.Lemmas Blanc.Lift.BrainChain.Witness.V370.Gate Blanc.Lift.BrainChain.Witness.V370.Executor
+  Blanc.Lift.BrainChain.Witness.V370.Log Blanc.Lift.BrainChain.Witness.V370.Staking
 )
