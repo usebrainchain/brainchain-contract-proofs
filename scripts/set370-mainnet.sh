@@ -21,6 +21,7 @@
 #   $WORK/blanc                   the lifter's inputs and registry rows, the regenerated certificates, and the
 #                                 immutables in Blanc/Lift/BrainChain/V370, committed as one new patch
 #   lean/patches/                 that patch, and check.sh's PROOF_HEAD
+#   $WORK/blanc witnesses         Witness/V370's callees: the addresses the callers' bytes now hold (see below)
 # The WorkerStaking is not moved: on mainnet the set keeps the staking contract already deployed there,
 # an older build, which is lifted and proved on its own (set-3.7.0/README.md, "Mainnet", step 2); until
 # then this script leaves set.sh without a staking row: check.sh does not compare the staking bytes
@@ -179,9 +180,34 @@ for old, new in values:
     print(f"  {old} -> {new}: {total[old]} places in the proofs, pins, kit statements and statement mutants")
 PY
 
+# The witnesses' worlds. Where a run calls another contract, the callee must sit at the address the caller's bytes
+# hold, so those addresses move with the immutables: the board's staking, token and DecisionLog, the gate's executor
+# and board. A contract's own address is in no contract's bytes and stays: values made from it (the task subjects,
+# the verdict's EIP-712 domain and the witness key's signature over it) were made for the testnet address.
+python3 -I - "$SRC" "$tmp" <<'PY'
+import json, pathlib, re, sys
+src, tmp = sys.argv[1], sys.argv[2]
+values = dict(json.load(open(f"{tmp}/map.json"))["values"])
+callees = {"World.lean": ["stakingAdr", "tokenAdr", "decisionsAdr"], "Gate.lean": ["executorAdr", "boardAdr"]}
+for f, names in callees.items():
+    p = pathlib.Path(src, "Blanc/Lift/BrainChain/Witness/V370", f)
+    s = p.read_text()
+    for name in names:
+        m = re.search(rf"^def {name} : Adr := 0x([0-9a-fA-F]{{40}})$", s, re.M)
+        if not m:
+            sys.exit(f"FAIL: Witness/V370/{f} defines no {name}")
+        old = m.group(1).lower()
+        if old not in values:
+            sys.exit(f"FAIL: Witness/V370/{f} {name} {old} is not a testnet immutable that moved")
+        s = s[:m.start(1)] + values[old] + s[m.end(1):]
+        print(f"  witness {name} ({f}): {old} -> {values[old]}")
+    p.write_text(s)
+PY
+
 # One patch on top of PROOF_HEAD; committing as its author at its date rebuilds it hash for hash.
 date=$(date -u +%Y-%m-%dT%H:%M:00Z)
-git -C "$SRC" add -A scripts/lift Blanc/Lift/BrainChain/V370 Blanc/Lift/BrainChain/Log Blanc/Lift/BrainChain/LogWs
+git -C "$SRC" add -A scripts/lift Blanc/Lift/BrainChain/V370 Blanc/Lift/BrainChain/Log Blanc/Lift/BrainChain/LogWs \
+  Blanc/Lift/BrainChain/Witness/V370
 GIT_AUTHOR_NAME=brainchaindev GIT_AUTHOR_EMAIL=hello@usebrainchain.com GIT_AUTHOR_DATE=$date \
 GIT_COMMITTER_NAME=brainchaindev GIT_COMMITTER_EMAIL=hello@usebrainchain.com GIT_COMMITTER_DATE=$date \
   git -C "$SRC" commit -q -m "lift: contract set 3.7.0 on mainnet, its deployed runtimes and immutables"
