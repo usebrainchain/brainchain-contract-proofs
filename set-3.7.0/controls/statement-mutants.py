@@ -88,6 +88,9 @@ OVERRIDES = {
     "the external instruction is a STATICCALL":
         ("    (x = .staticcall ∨ x = .call) ∧\n      N.devm.getStorVal", "    x = .staticcall ∧\n      N.devm.getStorVal"),
 }
+# The premises-at-once proofs restate the settled walks' status premises in their no-call corollaries,
+# so these two patterns occur three times in the 3.7.0 FinalizeSettled.lean.
+TIMES = {"settled walk run on a graded task": 3, "settled walk without its status premise": 3}
 MUTANTS = [(name, path(rel), *OVERRIDES.get(name, (port(old), port(new)))) for name, rel, old, new in m360.MUTANTS]
 M360 = {name: (old, new) for name, rel, old, new in m360.MUTANTS}
 MUTANTS += [
@@ -185,7 +188,7 @@ def main() -> int:
             if not lo <= i <= hi:
                 continue
             source = pathlib.Path(BASE, rel).read_text()
-            if old == new or source.count(old) not in (1, 2):
+            if old == new or source.count(old) not in (1, 2, TIMES.get(name, 2)):
                 print(f"S{i:03d} {name}: pattern not found once or twice in {rel}")
                 failed += 1
                 continue
