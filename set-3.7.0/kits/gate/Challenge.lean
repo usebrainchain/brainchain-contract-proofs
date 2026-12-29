@@ -3,8 +3,8 @@ import Blanc.Lift.BrainChain.V370.Gate.Writes
 /-!
 # GuardianGate of BrainChain contract set 3.7.0
 
-The statements of the GuardianGate kit, about the deployed runtime at `0xf7A83eCF7DD352aB0ED7382d7355A1BEaA03a5d8` on BrainChain testnet
-(chain 274630), certified as `Blanc.Lift.BrainChain.V370.Gate.code` by the model this kit pins. Each statement is
+The statements of the GuardianGate kit, about the deployed runtime at `0xeBB951BeBB601058C07447fFf843DE52518B8D46` on BrainChain mainnet
+(chain 274663), certified as `Blanc.Lift.BrainChain.V370.Gate.code` by the model this kit pins. Each statement is
 pinned in `set-3.7.0/lean/Claims.lean` of usebrainchain/brainchain-contract-proofs and proved there;
 `setPaused_requires_safe_or_watcher` is the reference. A task names one theorem of this file.
 -/
