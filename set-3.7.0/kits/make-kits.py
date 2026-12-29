@@ -56,6 +56,11 @@ def main() -> None:
                         "url": "https://raw.githubusercontent.com/usebrainchain/brainchain-contract-proofs/"
                                f"{commit}/lean/patches/{p.name}"})
     for name, decl in REFERENCE.items():
+        if name not in rows:
+            # On mainnet the set keeps the WorkerStaking already deployed there, so set.sh has no row for it and its
+            # kit keeps naming the testnet contract its theorems speak of.
+            print(f"{name}: no {chain} address in set.sh, kit left as it is")
+            continue
         code = bytes.fromhex((SET / "onchain" / f"{name}-runtime.hex").read_text().strip().removeprefix("0x"))
         challenge = (KITS / name / "Challenge.lean").read_bytes()
         needed = closure(blanc, re.findall(r"^import (\S+)", challenge.decode(), re.M))
