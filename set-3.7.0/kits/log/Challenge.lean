@@ -3,7 +3,7 @@ import Blanc.Lift.BrainChain.Log.Writes
 /-!
 # DecisionLog of BrainChain contract set 3.7.0
 
-The statements of the DecisionLog kit, about the deployed runtime at `0xe6AF592Bd28eF095E5bA16af09EFA03f7c5deE05` on BrainChain testnet
+The statements of the DecisionLog kit, about the deployed runtime at `0x664c6b5fd144b3f6faeaf3a8e61187382dcf6193` on BrainChain testnet
 (chain 274630), certified as `Blanc.Lift.BrainChain.Log.code` by the model this kit pins. Each statement is
 pinned in `set-3.7.0/lean/Claims.lean` of usebrainchain/brainchain-contract-proofs and proved there;
 `record_requires_fresh_attestation` is the reference. A task names one theorem of this file.

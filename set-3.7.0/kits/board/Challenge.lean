@@ -21,7 +21,7 @@ import Blanc.Lift.BrainChain.V370.Board.VerdictRule
 /-!
 # TaskBoard of BrainChain contract set 3.7.0
 
-The statements of the TaskBoard kit, about the deployed runtime at `0xD20f72a752FbDb136111e5c443e0ED4F94471b49` on BrainChain testnet
+The statements of the TaskBoard kit, about the deployed runtime at `0xa5645907327fe38667e3669f232bed4f146ac49b` on BrainChain testnet
 (chain 274630), certified as `Blanc.Lift.BrainChain.V370.Board.code` by the model this kit pins. Each statement is
 pinned in `set-3.7.0/lean/Claims.lean` of usebrainchain/brainchain-contract-proofs and proved there;
 `setPaused_requires_guardian_or_owner` is the reference. A task names one theorem of this file.

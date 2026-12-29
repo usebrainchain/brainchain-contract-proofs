@@ -49,7 +49,7 @@ namespace Blanc.Lift.BrainChain.V370.Gate
 open Jaune Blanc Blanc.Lift Blanc.Lift.WriteSite
 
 -- BrainChain: Gate.safe
-example : safe = (0x8d4b5d7e287ddf83c440a19b2dd6037f58723660 : Adr) := rfl
+example : safe = (0xdfefbdbf680568e8dc44abbbd657c0701964cc8c : Adr) := rfl
 
 -- BrainChain: Gate.watcherIn
 example (sevm : Sevm) (b : Devm) :
@@ -215,7 +215,7 @@ example {root node : Exec.Deriv} (pc : root.pc = 0)
   verdictSignerWord_writes pc onCode fork chain found slot
 
 -- BrainChain: Board.decisions
-example : decisions = (0xe6af592bd28ef095e5ba16af09efa03f7c5dee05 : Adr) := rfl
+example : decisions = (0x664c6b5fd144b3f6faeaf3a8e61187382dcf6193 : Adr) := rfl
 
 -- BrainChain: Board.ownerData
 example : ownerData = [0x8d, 0xa5, 0xcb, 0x5b] := rfl
@@ -238,7 +238,7 @@ namespace Blanc.Lift.BrainChain.V370.Executor
 open Jaune Blanc Blanc.Lift
 
 -- BrainChain: Executor.decisions
-example : decisions = (0xe6af592bd28ef095e5ba16af09efa03f7c5dee05 : Adr) := rfl
+example : decisions = (0x664c6b5fd144b3f6faeaf3a8e61187382dcf6193 : Adr) := rfl
 
 -- BrainChain: Executor.ownerData
 example : ownerData = [0x8d, 0xa5, 0xcb, 0x5b] := rfl
@@ -393,7 +393,7 @@ namespace Blanc.Lift.BrainChain.V370.Board
 open Jaune Blanc Blanc.Lift Blanc.Lift.BrainChain Blanc.Lift.RunReplies
 
 -- BrainChain: Board.tokenWord
-example : tokenWord = (0xc4ec72794bf3ce9ba1de4b38085464c2eb0cdcf2 : B256) := rfl
+example : tokenWord = (0x8ebfece96c0aef7fd23425d846a302a552c8c451 : B256) := rfl
 
 -- BrainChain: Board.addrMask
 example : addrMask = Bytes.toB256 [1] <<< (Bytes.toB256 [160]).toNat - Bytes.toB256 [1] := rfl
@@ -425,7 +425,7 @@ example {P : Sevm → Devm → Ninst → Devm → Prop}
 example : mask128 = Bytes.toB256 [1] <<< (Bytes.toB256 [128]).toNat - Bytes.toB256 [1] := rfl
 
 -- BrainChain: Board.stakingTarget
-example : stakingTarget = addrMask &&& 0xb770d0dcaf48e463e37aa04651e82b9a442ea7f1 := rfl
+example : stakingTarget = addrMask &&& 0x1fd895474772081b20914839a9dd9042bcb60ff0 := rfl
 
 -- BrainChain: Board.ReleaseCall
 example (d : Devm) :
@@ -816,8 +816,8 @@ example {R N : Exec.Deriv}
   ruleAppeal_pays_on_ruling pc onCode stack memory selector fork replies chain external
 
 -- BrainChain: Board.decisionLogWord
-example : decisionLogWord = Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xe6, 0xaf, 0x59, 0x2b,
-    0xd2, 0x8e, 0xf0, 0x95, 0xe5, 0xba, 0x16, 0xaf, 0x09, 0xef, 0xa0, 0x3f, 0x7c, 0x5d, 0xee, 0x05] :=
+example : decisionLogWord = Bytes.toB256 [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x66, 0x4c, 0x6b, 0x5f,
+    0xd1, 0x44, 0xb3, 0xf6, 0xfa, 0xea, 0xf3, 0xa8, 0xe6, 0x11, 0x87, 0x38, 0x2d, 0xcf, 0x61, 0x93] :=
   rfl
 
 -- BrainChain: Board.decisionLogAdr

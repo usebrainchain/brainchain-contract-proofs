@@ -3,7 +3,7 @@ import Blanc.Lift.BrainChain.V370.Executor.Marks
 /-!
 # DecisionExecutor of BrainChain contract set 3.7.0
 
-The statements of the DecisionExecutor kit, about the deployed runtime at `0xfb8EEb3659083c65F465bc0b374135Fe84f39CB0` on BrainChain testnet
+The statements of the DecisionExecutor kit, about the deployed runtime at `0xd23c314dfb2f3b2fd759d38c16444837940ee641` on BrainChain testnet
 (chain 274630), certified as `Blanc.Lift.BrainChain.V370.Executor.code` by the model this kit pins. Each statement is
 pinned in `set-3.7.0/lean/Claims.lean` of usebrainchain/brainchain-contract-proofs and proved there;
 `clearVeto_requires_admin` is the reference. A task names one theorem of this file.

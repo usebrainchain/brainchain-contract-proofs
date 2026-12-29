@@ -4,7 +4,7 @@ import Blanc.Lift.BrainChain.V370.Staking.Writes
 /-!
 # WorkerStaking of BrainChain contract set 3.7.0
 
-The statements of the WorkerStaking kit, about the deployed runtime at `0xb770D0dCAF48E463e37aa04651E82b9a442EA7F1` on BrainChain testnet
+The statements of the WorkerStaking kit, about the deployed runtime at `0x1fd895474772081b20914839a9dd9042bcb60ff0` on BrainChain testnet
 (chain 274630), certified as `Blanc.Lift.BrainChain.V370.Staking.code` by the model this kit pins. Each statement is
 pinned in `set-3.7.0/lean/Claims.lean` of usebrainchain/brainchain-contract-proofs and proved there;
 `setSlasher_requires_owner` is the reference. A task names one theorem of this file.

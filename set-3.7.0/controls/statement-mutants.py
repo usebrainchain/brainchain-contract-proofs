@@ -36,10 +36,10 @@ spec.loader.exec_module(m360)
 
 # The testnet values of contract set 3.7.0; scripts/set370-mainnet.sh rewrites them for mainnet.
 IMMUTABLES = {
-    "dfefbdbf680568e8dc44abbbd657c0701964cc8c": "8d4b5d7e287ddf83c440a19b2dd6037f58723660",
-    "53e0137e45c8bac1018802ad36060cdda3b159f0": "e6af592bd28ef095e5ba16af09efa03f7c5dee05",
-    "8ebfece96c0aef7fd23425d846a302a552c8c451": "c4ec72794bf3ce9ba1de4b38085464c2eb0cdcf2",
-    "1fd895474772081b20914839a9dd9042bcb60ff0": "b770d0dcaf48e463e37aa04651e82b9a442ea7f1",
+    "dfefbdbf680568e8dc44abbbd657c0701964cc8c": "dfefbdbf680568e8dc44abbbd657c0701964cc8c",
+    "53e0137e45c8bac1018802ad36060cdda3b159f0": "664c6b5fd144b3f6faeaf3a8e61187382dcf6193",
+    "8ebfece96c0aef7fd23425d846a302a552c8c451": "8ebfece96c0aef7fd23425d846a302a552c8c451",
+    "1fd895474772081b20914839a9dd9042bcb60ff0": "1fd895474772081b20914839a9dd9042bcb60ff0",
 }
 NODES = {"t_2f85_c114": "t_323b_c143"}
 SLOT = {10: 11, 11: 12, 12: 13}

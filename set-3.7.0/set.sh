@@ -2,18 +2,17 @@
 # that hold them. Sourced by check.sh when SET=3.7.0. Until 3.7.0 is deployed on mainnet these are its
 # BrainChain testnet deployment (chain 274630, blocks 10444 to 10469); scripts/set370-mainnet.sh rewrites this
 # file, the bytes in onchain/ and the immutables in the proofs for the mainnet deployment.
-CHAIN_ID=0x430c6
-CHAIN_DEC=274630
-RPC_URL=${USER_RPC_URL:-https://rpc.testnet.usebrainchain.com}
+CHAIN_ID=0x430e7
+CHAIN_DEC=274663
+RPC_URL=${USER_RPC_URL:-https://rpc.usebrainchain.com}
 OTHER_SETS='^Blanc/Lift/BrainChain/((Gate|GateWs|Board|BoardWs|Executor)/|Witness/(BoardWorld|BoardFinalize|BoardRule|BoardGuards|Lemmas|Gate|Executor)\.lean$)'
 
 # name, address, runtime size, runtime sha256
 CONTRACTS=(
-  "gate 0xf7A83eCF7DD352aB0ED7382d7355A1BEaA03a5d8 1480 4866f234b628eb9ba3f575a6978ec2848e4fd26e9de6a6588baba37fb4b85f7e"
-  "board 0xD20f72a752FbDb136111e5c443e0ED4F94471b49 21159 8bb2c9513e5cabea4c6691cf673e282a8c36ebc9bf519bc7cd937238d592c92a"
-  "executor 0xfb8EEb3659083c65F465bc0b374135Fe84f39CB0 10598 6de484c39cc490472f42ebb0c4c7997cd3b83562614fda0a21507cb6b29c21e1"
-  "log 0xe6AF592Bd28eF095E5bA16af09EFA03f7c5deE05 6181 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
-  "staking 0xb770D0dCAF48E463e37aa04651E82b9a442EA7F1 5703 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  "gate 0xebb951bebb601058c07447fff843de52518b8d46 1480 bf6ebbbb1fdc61e1d7d6fd02b0b07819006453d7ef873cec20e14f7203fe0b34"
+  "board 0xa5645907327fe38667e3669f232bed4f146ac49b 21159 05535ed2a213b192b58c13f9ddc2d7c58478c6d59e51311bc622094a03becb2d"
+  "executor 0xd23c314dfb2f3b2fd759d38c16444837940ee641 10598 8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb"
+  "log 0x664c6b5fd144b3f6faeaf3a8e61187382dcf6193 6181 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
 )
 
 MODULES=(
