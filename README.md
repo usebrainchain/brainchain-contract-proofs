@@ -142,7 +142,7 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 | Path | Contents |
 |---|---|
 | `check.sh` | the one-command check |
-| `lean/patches/` | twenty-three commits on top of Blanc `bdb2984` (0001 to 0019 for set 3.6.0, 0020 to 0023 for set 3.7.0), as `git format-patch` output |
+| `lean/patches/` | twenty-eight commits on top of Blanc `bdb2984` (0001 to 0019, 0024 and 0026 for set 3.6.0; 0020 to 0023, 0025, 0027 and 0028 for set 3.7.0), as `git format-patch` output |
 | `lean/Claims.lean` | the exact statements, pinned |
 | `lean/Axioms.lean` | `#print axioms` for every headline theorem |
 | `lean/CodeHex.lean` | prints the certified bytes |
@@ -163,4 +163,4 @@ RPC_URL=https://rpc.usebrainchain.com host/run-kit-check.sh gate-kit \
 
 ## Why patches on Blanc
 
-The Lean work is twenty-three commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `ee54937f05c3fd12e0fcdac2e92c0cca128f5518` hash for hash, and `check.sh` stops if it does not.
+The Lean work is twenty-eight commits on top of Blanc. Publishing them as patches keeps everything we wrote in one reviewable diff, and the check fetches Blanc itself from its author's repository by commit hash. Applying the patches with their recorded author and dates rebuilds commit `ee54937f05c3fd12e0fcdac2e92c0cca128f5518` hash for hash, and `check.sh` stops if it does not.

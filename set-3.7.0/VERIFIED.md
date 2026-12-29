@@ -137,7 +137,7 @@ Each `set-3.7.0/controls/*-mutant.sh` changes one byte of a deployed runtime, li
 
 ### BrainChain's checker
 
-The gate, board, executor and log kits in `set-3.7.0/kits` (commit `784c4f5`) name the mainnet addresses on chain 274663 at block 10466, and each kit's code hash is the SHA-256 of `eth_getCode` at its address. Admission at BrainChain's checker: pending. The staking kit still names the testnet contract, and the verdicts in `kits/*/verdicts.json` are those of the 21 December run below.
+The gate, board, executor and log kits in `set-3.7.0/kits` (commit `a52fd17`) name the mainnet addresses on chain 274663 at block 10466, and each kit's code hash is the SHA-256 of `eth_getCode` at its address. Admission at BrainChain's checker: pending. The staking kit still names the testnet contract, and the verdicts in `kits/*/verdicts.json` are those of the 21 December run below.
 
 ## 21 December 2026: testnet
 

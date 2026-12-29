@@ -1,7 +1,7 @@
 # Contract set 3.7.0: the chain, addresses and bytes the proofs are checked against, and the modules
-# that hold them. Sourced by check.sh when SET=3.7.0. Until 3.7.0 is deployed on mainnet these are its
-# BrainChain testnet deployment (chain 274630, blocks 10444 to 10469); scripts/set370-mainnet.sh rewrites this
-# file, the bytes in onchain/ and the immutables in the proofs for the mainnet deployment.
+# that hold them. Sourced by check.sh when SET=3.7.0. These are its BrainChain mainnet deployment (blocks 10450 to
+# 10466), written by scripts/set370-mainnet.sh from the testnet deployment the proofs were first checked against
+# (chain 274630, blocks 10444 to 10469). The WorkerStaking has no row: mainnet keeps the one already deployed there.
 CHAIN_ID=0x430e7
 CHAIN_DEC=274663
 RPC_URL=${USER_RPC_URL:-https://rpc.usebrainchain.com}

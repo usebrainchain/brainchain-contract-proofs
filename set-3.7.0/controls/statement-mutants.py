@@ -34,7 +34,7 @@ spec = importlib.util.spec_from_file_location("m360", HERE.parent.parent / "cont
 m360 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m360)
 
-# The testnet values of contract set 3.7.0; scripts/set370-mainnet.sh rewrites them for mainnet.
+# The values of contract set 3.7.0 the pins hold: its mainnet deployment's, as scripts/set370-mainnet.sh wrote them.
 IMMUTABLES = {
     "dfefbdbf680568e8dc44abbbd657c0701964cc8c": "dfefbdbf680568e8dc44abbbd657c0701964cc8c",
     "53e0137e45c8bac1018802ad36060cdda3b159f0": "664c6b5fd144b3f6faeaf3a8e61187382dcf6193",
