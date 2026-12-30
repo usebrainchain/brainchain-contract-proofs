@@ -1,7 +1,7 @@
 # Contract set 3.7.0: the chain, addresses and bytes the proofs are checked against, and the modules
 # that hold them. Sourced by check.sh when SET=3.7.0. These are its BrainChain mainnet deployment (blocks 10450 to
 # 10466), written by scripts/set370-mainnet.sh from the testnet deployment the proofs were first checked against
-# (chain 274630, blocks 10444 to 10469). The WorkerStaking has no row: mainnet keeps the one already deployed there.
+# (chain 274630, blocks 10444 to 10469). The WorkerStaking is the one mainnet already had, which set 3.7.0 keeps.
 CHAIN_ID=0x430e7
 CHAIN_DEC=274663
 RPC_URL=${USER_RPC_URL:-https://rpc.usebrainchain.com}
@@ -13,6 +13,7 @@ CONTRACTS=(
   "board 0xa5645907327fe38667e3669f232bed4f146ac49b 21159 05535ed2a213b192b58c13f9ddc2d7c58478c6d59e51311bc622094a03becb2d"
   "executor 0xd23c314dfb2f3b2fd759d38c16444837940ee641 10598 8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb"
   "log 0x664c6b5fd144b3f6faeaf3a8e61187382dcf6193 6181 cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0"
+  "staking 0x1fd895474772081b20914839a9dd9042bcb60ff0 5322 7f95b0237002593126eb06c660c56cc697d9a5f98beb7d5df3f6d292e84111c1"
 )
 
 MODULES=(
