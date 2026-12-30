@@ -137,7 +137,14 @@ Each `set-3.7.0/controls/*-mutant.sh` changes one byte of a deployed runtime, li
 
 ### BrainChain's checker
 
-The gate, board, executor and log kits in `set-3.7.0/kits` (commit `a52fd17`) name the mainnet addresses on chain 274663 at block 10466, and each kit's code hash is the SHA-256 of `eth_getCode` at its address. Admission at BrainChain's checker: pending. The staking kit still names the testnet contract, and the verdicts in `kits/*/verdicts.json` are those of the 21 December run below.
+The gate, board, executor and log kits in `set-3.7.0/kits` (commit `a52fd17`) name the mainnet addresses on chain 274663 at block 10466. Each was admitted with lean-check v0.2.0 (`host/admit-kit.sh`) on BrainChain's checker host on 29 and 30 December: the admission built the kit's model at Blanc `679d623` and read the contract's bytes from chain 274663 at block 10466, equal to the certified code. Every solution was then checked with `host/run-kit-check.sh` in a fresh container with no network, and all 58 were accepted by the kernel with `propext`, `Classical.choice` and `Quot.sound` only. The four kits were then registered with the checker at `lean-check.usebrainchain.com`, which serves each of them by its kit hash. The verdicts, with the admission records and each solution's SHA-256, are in `kits/*/verdicts.json`; they come from local runs and are not signed. The staking kit still names the testnet contract, and its verdicts are those of the 21 December run below.
+
+| Kit | Kit hash | Admission | Accepted |
+|---|---|---|---|
+| GuardianGate | `4361f311a25031f2…` | 326 s | 7 of 7 |
+| TaskBoard | `dac3e109f30a3a9b…` | 844 s | 39 of 39 |
+| DecisionExecutor | `35ae606333c093c3…` | 384 s | 7 of 7 |
+| DecisionLog | `e7f45d709ddb9c1a…` | 418 s | 5 of 5 |
 
 ## 21 December 2026: testnet
 
