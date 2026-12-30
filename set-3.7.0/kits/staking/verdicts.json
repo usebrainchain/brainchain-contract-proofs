@@ -1,0 +1,203 @@
+{
+ "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:ac7a5feff65454cc9d99b3ac9300d9e3807754d7d671e153daaecb40198e7f9d), run on 21 December 2026 with RPC_URL=https://rpc.testnet.usebrainchain.com; local runs, so the verdicts are not signed",
+ "kit": "4b4948f07991ae905add8b55eed2ead183e17f5cf66ec7dd3d42c36c6e5167f3",
+ "admission": {
+  "kit": "4b4948f07991ae905add8b55eed2ead183e17f5cf66ec7dd3d42c36c6e5167f3",
+  "name": "brainchain-370-staking",
+  "steps": {
+   "elan": 0.1,
+   "mathlib cache": 87.5,
+   "build": 227.5,
+   "challenge": 2.4,
+   "kernel replay": 54.0
+  },
+  "head": "ea0cea0c0ea83eb9b394b988c664f06a59b58c1e",
+  "tree": "484f8c3d9b613fb36de36eed527dcc1935a1ceea",
+  "lean": "v4.35.0",
+  "decls": [
+   "BrainChainKit.Staking.cert_check",
+   "BrainChainKit.Staking.frame_writes",
+   "BrainChainKit.Staking.hold_requires_slasher",
+   "BrainChainKit.Staking.jumps_ok",
+   "BrainChainKit.Staking.release_requires_slasher",
+   "BrainChainKit.Staking.setOwner_requires_owner",
+   "BrainChainKit.Staking.setSlasher_requires_owner",
+   "BrainChainKit.Staking.slash_requires_slasher",
+   "BrainChainKit.Staking.slashers_writes"
+  ],
+  "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+  "codeBytes": 5703,
+  "replayed": [
+   "Blanc.Lift.BrainChain.Query",
+   "Blanc.Lift.BrainChain.V370.Staking.Cert",
+   "Blanc.Lift.BrainChain.V370.Staking.Check",
+   "Blanc.Lift.BrainChain.V370.Staking.CheckPart0",
+   "Blanc.Lift.BrainChain.V370.Staking.CheckPart1",
+   "Blanc.Lift.BrainChain.V370.Staking.CheckPart2",
+   "Blanc.Lift.BrainChain.V370.Staking.CheckPart3",
+   "Blanc.Lift.BrainChain.V370.Staking.CheckTries",
+   "Blanc.Lift.BrainChain.V370.Staking.Guards",
+   "Blanc.Lift.BrainChain.V370.Staking.Jumps",
+   "Blanc.Lift.BrainChain.V370.Staking.Writes",
+   "Blanc.Lift.BrainChain.V370.StakingWs.Ann",
+   "Blanc.Lift.BrainChain.V370.StakingWs.Check",
+   "Blanc.Lift.BrainChain.V370.StakingWs.Check0",
+   "Blanc.Lift.BrainChain.V370.StakingWs.Check1",
+   "Blanc.Lift.BrainChain.V370.StakingWs.Check2",
+   "Blanc.Lift.BrainChain.V370.StakingWs.Check3",
+   "Blanc.Lift.BrainChain.Walk",
+   "BrainChainKit.Challenge"
+  ],
+  "seconds": 387.4
+ },
+ "chain": {
+  "chainId": 274630,
+  "readAt": 10699
+ },
+ "verdicts": [
+  {
+   "decl": "BrainChainKit.Staking.cert_check",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 15.7,
+   "solution": "solutions/cert_check.lean",
+   "solutionSha256": "86a7787ef4b19b4e1dce1043db1dbe0e1e5c8167db307cc77c797703f4d742f3",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.cert_check about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.frame_writes",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.1,
+   "solution": "solutions/frame_writes.lean",
+   "solutionSha256": "771eaf33aaec0b8f186d46146b07ac3214044b2c7fdd68a750bea0347faae1d3",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.frame_writes about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.hold_requires_slasher",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.2,
+   "solution": "solutions/hold_requires_slasher.lean",
+   "solutionSha256": "69a9ea39bbd97dfab946ad130b9ddfdba9281130ebcd32c73b5ad13fc195dc49",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.hold_requires_slasher about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.jumps_ok",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 15.8,
+   "solution": "solutions/jumps_ok.lean",
+   "solutionSha256": "8adcd5c66e83aed62082ac11f684a44368fb7716ac6f59ecf1c895f2e339ada6",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.jumps_ok about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.release_requires_slasher",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.1,
+   "solution": "solutions/release_requires_slasher.lean",
+   "solutionSha256": "0e318cb828bfafe6ece97a94a2668a0154e269a19e075902bb9c5cfd336595ef",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.release_requires_slasher about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.setOwner_requires_owner",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.1,
+   "solution": "solutions/setOwner_requires_owner.lean",
+   "solutionSha256": "de0965335a31a6b3a857ec7b1f0688ff480a237a97e58aa82f7dc7fe882dc9c3",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.setOwner_requires_owner about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.setSlasher_requires_owner",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.2,
+   "solution": "solutions/setSlasher_requires_owner.lean",
+   "solutionSha256": "1df9b339b801751918a045c8d60b9c94bf7e3fb313b0a28553a27247f6d883d3",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.setSlasher_requires_owner about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.slash_requires_slasher",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.2,
+   "solution": "solutions/slash_requires_slasher.lean",
+   "solutionSha256": "608869fcf664087980fe92c67a7ccc77483508be9b8d28b74e7f132a13c4f486",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.slash_requires_slasher about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  },
+  {
+   "decl": "BrainChainKit.Staking.slashers_writes",
+   "code": 0,
+   "accepted": true,
+   "stage": "done",
+   "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+   ],
+   "seconds": 16.3,
+   "solution": "solutions/slashers_writes.lean",
+   "solutionSha256": "837297826f4ce29c38925dd39c8bc51fa0cde5ad42d6954f32c5f69b51e7a7f4",
+   "codeSha256": "1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c",
+   "reason": "the kernel accepts OMA.solution as a proof of BrainChainKit.Staking.slashers_writes about the bytes with SHA-256 1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c"
+  }
+ ]
+}

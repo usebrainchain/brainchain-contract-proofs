@@ -1,6 +1,6 @@
 # Claims and where they are stated
 
-Paths are in the patched Blanc tree at commit `9d3e577` (`work/blanc` after `./check.sh`), under `Blanc/Lift/BrainChain/`. The last column is the line in `lean/Claims.lean` where the exact statement is pinned. Names are in `Blanc.Lift.BrainChain`. The premises every theorem carries are listed in the README.
+Paths are in the patched Blanc tree at commit `679d623` (`work/blanc` after `./check.sh`), under `Blanc/Lift/BrainChain/`. The last column is the line in `lean/Claims.lean` where the exact statement is pinned. Names are in `Blanc.Lift.BrainChain`. The premises every theorem carries are listed in the README.
 
 With every theorem below that has premises, `lean/Claims.lean` also pins two runs of the deployed bytes, walked step by step by the kernel: one in which all of the theorem's premises hold at once, and one in which they hold in the case it is about (a finalize or ruling that pays, a guarded call that succeeds, a write that happens). They follow the theorems in the file.
 

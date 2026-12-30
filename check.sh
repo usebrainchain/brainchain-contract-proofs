@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Rebuilds the Lean proofs about BrainChain's GuardianGate, TaskBoard and DecisionExecutor from
-# pinned sources and checks them.
+# pinned sources and checks them. SET picks the contract set: 3.6.0 (the default, on mainnet), or
+# 3.7.0 (its four contracts on the chain set-3.7.0/set.sh names, with the DecisionLog).
 #
 # Needs git and curl, plus perl, xxd or python3 to turn hex into bytes. Everything else (elan, the
 # Lean toolchain, Blanc, Jaune, the Mathlib cache) is fetched into $WORK (default ./work) and
 # $ELAN_HOME (default ~/.elan). The only calls to BrainChain are reads: eth_chainId and
 # eth_getCode.
 #
-# Environment: WORK, ELAN_HOME, RPC_URL, REPLAY_JOBS (default 4), SKIP_REPLAY=1.
+# Environment: SET, WORK, ELAN_HOME, RPC_URL, REPLAY_JOBS (default 4), SKIP_REPLAY=1.
 set -euo pipefail
 
 BLANC_URL=https://github.com/skbaek/blanc.git
 BLANC_BASE=bdb298483ac6cf82e70732df378aa8b443f7ec1c
-PROOF_HEAD=9d3e5778f92e4feb4767ae25145e12a4f98d7964
+PROOF_HEAD=679d6235b2cd354f2fa5a0433c3aa8b486cb636a
 CHAIN_ID=0x430e7
+CHAIN_DEC=274663
+USER_RPC_URL=${RPC_URL:-}
 RPC_URL=${RPC_URL:-https://rpc.usebrainchain.com}
+SET=${SET:-3.6.0}
 ELAN_INIT=https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
 
 # name, address, runtime size, runtime sha256
@@ -25,6 +29,9 @@ CONTRACTS=(
 )
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Where the set's statements, axioms list and deployed bytes live; modules of other sets are not replayed.
+SETDIR=$ROOT
+OTHER_SETS='^Blanc/Lift/BrainChain/((V370|Log|LogWs|Witness/V370)/|ReachQuiet\.lean$)'
 WORK=${WORK:-$ROOT/work}
 SRC=$WORK/blanc
 LOGS=$WORK/logs
@@ -66,11 +73,20 @@ MODULES=(
   Blanc.Lift.BrainChain.Board.RulePaysLog Blanc.Lift.BrainChain.Board.AppealLog
   Blanc.Lift.RunReplies Blanc.Lift.RunRepliesRefute Blanc.Lift.BrainChain.Board.Premises
   Blanc.Lift.BrainChain.Witness.Kit Blanc.Lift.BrainChain.Witness.Lifted
-  Blanc.Lift.BrainChain.Witness.World Blanc.Lift.BrainChain.Witness.BoardWorld
+  Blanc.Lift.BrainChain.Witness.World Blanc.Lift.BrainChain.Witness.Static
+  Blanc.Lift.BrainChain.Witness.BoardWorld
   Blanc.Lift.BrainChain.Witness.BoardFinalize Blanc.Lift.BrainChain.Witness.BoardRule
   Blanc.Lift.BrainChain.Witness.BoardGuards Blanc.Lift.BrainChain.Witness.Lemmas
   Blanc.Lift.BrainChain.Witness.Gate Blanc.Lift.BrainChain.Witness.Executor
 )
+
+case $SET in
+  3.6.0) ;;
+  3.7.0) SETDIR=$ROOT/set-3.7.0
+    # shellcheck source=set-3.7.0/set.sh
+    source "$SETDIR/set.sh" ;;
+  *) printf 'FAIL: unknown SET %s (3.6.0 or 3.7.0)\n' "$SET" >&2; exit 1 ;;
+esac
 
 START=$SECONDS
 fail() { printf '\nFAIL: %s\n' "$*" >&2; exit 1; }
@@ -156,15 +172,15 @@ changed=()
 while IFS= read -r f; do changed+=("$f"); done < <(git -C "$SRC" diff --name-only "$BLANC_BASE" HEAD -- 'Blanc/*.lean')
 [[ ${#changed[@]} -gt 0 ]] || fail "no changed modules found"
 pattern='sorry|admit|native_decide|implemented_by|extern|axiom|opaque|unsafe'
-hits=$(in_src grep -n -w -E "$pattern" "${changed[@]}" "$ROOT/lean/Claims.lean" "$ROOT/lean/CodeHex.lean" || true)
+hits=$(in_src grep -n -w -E "$pattern" "${changed[@]}" "$SETDIR/lean/Claims.lean" "$SETDIR/lean/CodeHex.lean" || true)
 [[ -z $hits ]] || fail "forbidden tokens:"$'\n'"$hits"
-echo "${#changed[@]} Lean modules added by the patches, plus lean/Claims.lean: clean"
+echo "${#changed[@]} Lean modules added by the patches, plus the set's Claims.lean: clean"
 took
 
 section "the certified bytes are the deployed contracts"
-printed=$(in_src lake env lean "$ROOT/lean/CodeHex.lean") || fail "lean/CodeHex.lean"
+printed=$(in_src lake env lean "$SETDIR/lean/CodeHex.lean") || fail "$SETDIR/lean/CodeHex.lean"
 chain=$(rpc eth_chainId '[]') || fail "no answer from $RPC_URL"
-[[ $chain == "$CHAIN_ID" ]] || fail "$RPC_URL reports chain ${chain:-nothing}, expected $CHAIN_ID (274663)"
+[[ $chain == "$CHAIN_ID" ]] || fail "$RPC_URL reports chain ${chain:-nothing}, expected $CHAIN_ID ($CHAIN_DEC)"
 for row in "${CONTRACTS[@]}"; do
   read -r name address size digest <<<"$row"
   hex=$(awk -v n="$name" '$1 == n {print $2}' <<<"$printed")
@@ -173,24 +189,24 @@ for row in "${CONTRACTS[@]}"; do
   got_sha=$(printf '%s' "${hex#0x}" | unhex | sha256)
   echo "$name: certified bytes $got_size, sha256 $got_sha"
   [[ $got_size == "$size" && $got_sha == "$digest" ]] || fail "expected $size bytes, sha256 $digest"
-  repo_hex=$(tr -d ' \n' < "$ROOT/onchain/$name-runtime.hex" | tr 'A-F' 'a-f')
+  repo_hex=$(tr -d ' \n' < "$SETDIR/onchain/$name-runtime.hex" | tr 'A-F' 'a-f')
   [[ ${repo_hex#0x} == "${hex#0x}" ]] || fail "onchain/$name-runtime.hex differs from the certified bytes"
   deployed=$(rpc eth_getCode "[\"$address\",\"latest\"]") || fail "eth_getCode failed"
   [[ -n $deployed ]] || fail "eth_getCode returned nothing for $address"
-  [[ $deployed == "$hex" ]] || fail "the code at $address on chain 274663 differs from the certified bytes"
-  echo "$name: eth_getCode($address) on chain 274663 is identical"
+  [[ $deployed == "$hex" ]] || fail "the code at $address on chain $CHAIN_DEC differs from the certified bytes"
+  echo "$name: eth_getCode($address) on chain $CHAIN_DEC is identical"
 done
 took
 
-section "exact statements (lean/Claims.lean)"
-in_src lake env lean -DwarningAsError=true "$ROOT/lean/Claims.lean" || fail "a pinned statement no longer matches"
-echo "$(grep -c '^-- BrainChain:' "$ROOT/lean/Claims.lean") pinned statements match the theorems"
+section "exact statements (${SETDIR#$ROOT/}/lean/Claims.lean)"
+in_src lake env lean -DwarningAsError=true "$SETDIR/lean/Claims.lean" || fail "a pinned statement no longer matches"
+echo "$(grep -c '^-- BrainChain:' "$SETDIR/lean/Claims.lean") pinned statements match the theorems"
 took
 
-section "axioms (lean/Axioms.lean)"
-axioms=$(in_src lake env lean -DwarningAsError=true "$ROOT/lean/Axioms.lean") || fail "lean/Axioms.lean"
+section "axioms (${SETDIR#$ROOT/}/lean/Axioms.lean)"
+axioms=$(in_src lake env lean -DwarningAsError=true "$SETDIR/lean/Axioms.lean") || fail "$SETDIR/lean/Axioms.lean"
 printf '%s\n' "$axioms"
-expected=$(grep -c '^#print axioms' "$ROOT/lean/Axioms.lean")
+expected=$(grep -c '^#print axioms' "$SETDIR/lean/Axioms.lean")
 flat=$(tr '\n' ' ' <<<"$axioms")
 lists=$(grep -o 'depends on axioms: \[[^]]*\]' <<<"$flat" || true)
 none=$( (grep -o 'does not depend on any axioms' <<<"$flat" || true) | wc -l | tr -d ' ')
@@ -202,8 +218,10 @@ echo "$expected theorems, none beyond propext, Classical.choice and Quot.sound"
 took
 
 if [[ ${SKIP_REPLAY:-0} != 1 ]]; then
-  section "kernel replay with leanchecker (${#changed[@]} modules, ${REPLAY_JOBS:-4} at a time)"
-  results=$(for f in "${changed[@]}"; do m=${f%.lean}; echo "${m//\//.}"; done |
+  replay=()
+  for f in "${changed[@]}"; do [[ $f =~ $OTHER_SETS ]] || replay+=("$f"); done
+  section "kernel replay with leanchecker (${#replay[@]} modules, ${REPLAY_JOBS:-4} at a time)"
+  results=$(for f in "${replay[@]}"; do m=${f%.lean}; echo "${m//\//.}"; done |
     xargs -P "${REPLAY_JOBS:-4}" -I{} sh -c \
       'cd "$1" && lake env leanchecker "$2" > "$3/replay-$2.log" 2>&1 && echo "ok   $2" || echo "FAIL $2"' \
       _ "$SRC" {} "$LOGS" | sort -k2)
@@ -213,5 +231,5 @@ if [[ ${SKIP_REPLAY:-0} != 1 ]]; then
 fi
 
 total=$((SECONDS - START))
-printf '\nPASS: %d theorems about BrainChain contracts on chain 274663, on bytes identical to the chain, in %d min %d s\n' \
-  "$expected" $((total / 60)) $((total % 60))
+printf '\nPASS: contract set %s, %d theorems about BrainChain contracts on chain %s, on bytes identical to the chain, in %d min %d s\n' \
+  "$SET" "$expected" "$CHAIN_DEC" $((total / 60)) $((total % 60))

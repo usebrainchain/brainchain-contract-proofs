@@ -1,8 +1,8 @@
-From f95457127f1a9d5a5a6d9f0be95c5d303e15aa39 Mon Sep 17 00:00:00 2001
+From 3f37890a862a6045063612fadc2addc9ee454141 Mon Sep 17 00:00:00 2001
 From: brainchaindev <hello@usebrainchain.com>
 Date: Wed, 23 Dec 2026 03:00:00 +0000
-Subject: [PATCH] brainchain: payments bound only the frame's own replies and
- read the run's own nodes
+Subject: [PATCH 24/25] brainchain: payments bound only the frame's own replies
+ and read the run's own nodes
 
 The payment theorems took a premise bounding every reply Ninst.Run allows from any machine state, which is false of every frame that may still call (runFree_replies_refuted). They now bound the replies of the CALL and STATICCALL nodes the frame executes before the call (CallReplies), read the flags and the bounty from worlds at nodes of the frame's own run (RunNode) in place of a world tied to nothing, and state each DecisionLog read as a STATICCALL node of that run (StaticReply). Board/Premises.lean shows the slot and reply premises hold.
 ---
