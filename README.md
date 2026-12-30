@@ -10,11 +10,11 @@ The proofs are built on [Blanc](https://github.com/skbaek/blanc) by skbaek, whic
 
 ## Contract set 3.7.0
 
-The next contract set has its own proofs in [`set-3.7.0/`](set-3.7.0/README.md). 40 of the 42 theorems below hold again, with the same statement, for the set's GuardianGate, TaskBoard and DecisionExecutor; the other two describe functions that changed and are restated. New theorems cover the board's verdict path, the DecisionLog's daily re-attestation and the WorkerStaking contract that carries stakes from one set to the next. They are checked against the set's BrainChain testnet deployment until it is live on mainnet, and against the mainnet bytes before it goes live there. `SET=3.7.0 ./check.sh` runs them; the claims and the recorded run are in `set-3.7.0/CLAIMS.md` and `set-3.7.0/VERIFIED.md`. This page and the files at the top level are about set 3.6.0.
+BrainChain moved to contract set 3.7.0 on 30 December 2026. Its proofs are in [`set-3.7.0/`](set-3.7.0/README.md): 173 theorems, checked by the Lean kernel against the bytes BrainChain mainnet returns for the set's GuardianGate, TaskBoard, DecisionExecutor and DecisionLog. 40 of the 42 theorems below hold again, with the same statement, for the set's gate, board and executor; the other two describe functions that changed and are restated. New theorems cover the board's verdict path, the DecisionLog's daily re-attestation and the WorkerStaking contract that carries stakes from one set to the next; the staking theorems are still about the testnet WorkerStaking, and the mainnet one is next. `SET=3.7.0 ./check.sh` runs them; the claims and the recorded runs are in `set-3.7.0/CLAIMS.md` and `set-3.7.0/VERIFIED.md`. This page and the files at the top level are about set 3.6.0, which BrainChain ran until then.
 
 ## The contracts
 
-All three contracts belong to BrainChain release 3.6.0 on BrainChain mainnet (chain 274663, RPC `https://rpc.usebrainchain.com`). None is a proxy.
+All three contracts belong to BrainChain release 3.6.0 on BrainChain mainnet (chain 274663, RPC `https://rpc.usebrainchain.com`), the set BrainChain ran until 30 December 2026. None is a proxy.
 
 | Contract | Address | Runtime | SHA-256 |
 |---|---|---|---|
@@ -129,7 +129,7 @@ Not proved: that the record the DecisionLog returns names this task as its subje
 
 `./check.sh` needs a Linux machine with git, curl and one of perl, xxd or python3. It installs elan if `elan` is not on the path, fetches Blanc at `bdb2984` from its author's repository, applies `lean/patches`, confirms the result is commit `679d623`, fetches the Mathlib cache, builds the BrainChain modules and runs the checks above. The only calls to BrainChain are reads: `eth_chainId` and `eth_getCode` on `https://rpc.usebrainchain.com` (set `RPC_URL` to use another node).
 
-`VERIFIED.md` records a run: 19 min 37 s on a 12-core Mac replaying one module at a time, with the toolchain, the Mathlib cache and the built modules already on the machine. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
+`VERIFIED.md` records a run: 6 min 44 s on 8 vCPUs replaying four modules at a time, with the toolchain, the Mathlib cache and the built modules already on the machine; building the modules from scratch took another 10 min. `SKIP_REPLAY=1` skips the kernel replay. `REPLAY_JOBS` sets how many modules are replayed at once (default 4). A second run reuses `work/`.
 
 `controls/` holds the statement mutants and the bytecode mutants; run them from `work/blanc` after a check. `tests/` holds the Foundry run of the deployed gate bytes and the mutant (`forge test` in `tests/`). `scripts/rebuild.sh` rebuilds the contracts from source and compares them with `onchain/`; `scripts/seats.sh` reads the seats.
 
