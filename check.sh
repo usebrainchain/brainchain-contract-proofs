@@ -31,7 +31,7 @@ CONTRACTS=(
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Where the set's statements, axioms list and deployed bytes live; modules of other sets are not replayed.
 SETDIR=$ROOT
-OTHER_SETS='^Blanc/Lift/BrainChain/(V370|Log|LogWs|Witness/V370)/'
+OTHER_SETS='^Blanc/Lift/BrainChain/((V370|Log|LogWs|Witness/V370)/|ReachQuiet\.lean$)'
 WORK=${WORK:-$ROOT/work}
 SRC=$WORK/blanc
 LOGS=$WORK/logs
