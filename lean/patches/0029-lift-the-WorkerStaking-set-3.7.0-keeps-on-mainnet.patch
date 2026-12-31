@@ -1,4 +1,4 @@
-From c477d9f0899b16cbcfa83f290e3f0f7c229e6b84 Mon Sep 17 00:00:00 2001
+From 8b93189090b1792bd8fbb494e68c9a5c9dd61eab Mon Sep 17 00:00:00 2001
 From: brainchaindev <hello@usebrainchain.com>
 Date: Wed, 30 Dec 2026 17:30:00 +0000
 Subject: [PATCH] lift: the WorkerStaking set 3.7.0 keeps on mainnet
@@ -12,7 +12,7 @@ The staking contract at 0x1FD895474772081B20914839a9dD9042bCB60Ff0 on BrainChain
  .../BrainChain/V370/Staking/CheckPart3.lean   |    6 +-
  .../BrainChain/V370/Staking/CheckTries.lean   |   86 +-
  .../Lift/BrainChain/V370/Staking/Guards.lean  |  120 +-
- .../Lift/BrainChain/V370/Staking/Writes.lean  |  144 +-
+ .../Lift/BrainChain/V370/Staking/Writes.lean  |  150 +-
  Blanc/Lift/BrainChain/V370/StakingWs/Ann.lean |   78 +-
  .../Lift/BrainChain/V370/StakingWs/Check.lean |   13 +-
  .../BrainChain/V370/StakingWs/Check1.lean     |    9 +-
@@ -21,7 +21,7 @@ The staking contract at 0x1FD895474772081B20914839a9dD9042bCB60Ff0 on BrainChain
  .../Lift/BrainChain/Witness/V370/Staking.lean |    6 +-
  scripts/lift/certificates.json                |    8 +-
  .../inputs/brainchain-370-staking-runtime.hex |    2 +-
- 16 files changed, 858 insertions(+), 908 deletions(-)
+ 16 files changed, 861 insertions(+), 911 deletions(-)
 
 diff --git a/Blanc/Lift/BrainChain/V370/Staking/Cert.lean b/Blanc/Lift/BrainChain/V370/Staking/Cert.lean
 index 58ffe13..157e8bb 100644
@@ -1992,7 +1992,7 @@ index 4463428..38f5f0f 100644
    · exact slash_body project fork apart body
  
 diff --git a/Blanc/Lift/BrainChain/V370/Staking/Writes.lean b/Blanc/Lift/BrainChain/V370/Staking/Writes.lean
-index 6e95f15..c5958b9 100644
+index 6e95f15..b45c8d3 100644
 --- a/Blanc/Lift/BrainChain/V370/Staking/Writes.lean
 +++ b/Blanc/Lift/BrainChain/V370/Staking/Writes.lean
 @@ -53,20 +53,20 @@ variable {P : Sevm → Devm → Ninst → Devm → Prop}
@@ -2122,7 +2122,7 @@ index 6e95f15..c5958b9 100644
    rsd
    repeat rsa
 -  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [58, 70, 14]) (g := t_1564_c58)
-+  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [58, 70, 14]) (g := t_13e7_c58)
++  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [58, 68, 14]) (g := t_13e7_c58)
      (by decide +kernel) rfl (by decide) run hT
    obtain ⟨_, _, rfl⟩ := checked14_returned erase (.inl rfl) callee
 -  unfold t_0d49_c25 at run
@@ -2155,7 +2155,7 @@ index 6e95f15..c5958b9 100644
    rsd
    repeat rsa
 -  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [67, 70, 14]) (g := t_1506_c67)
-+  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [65, 70, 14]) (g := t_1389_c65)
++  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [65, 68, 14]) (g := t_1389_c65)
      (by decide +kernel) rfl (by decide) run hT
    obtain ⟨_, _, rfl⟩ := checked14_returned erase (.inr (.inl rfl)) callee
 -  unfold t_0886_c38 at run
@@ -2165,7 +2165,7 @@ index 6e95f15..c5958b9 100644
    rcases Reach.sstoreS run with rfl | ⟨_, _, run⟩
    · exact ⟨_, _, rfl, held_key _ _ (by decide) (by decide) (by decide) (by decide)⟩
 -  · exact (Reach.false_of_sstoreFree (E := [67, 70, 14]) (by decide +kernel) run hT
-+  · exact (Reach.false_of_sstoreFree (E := [65, 70, 14]) (by decide +kernel) run hT
++  · exact (Reach.false_of_sstoreFree (E := [65, 68, 14]) (by decide +kernel) run hT
        (by decide +kernel) (fun _ h => by cases h)).elim
  
  include erase in
@@ -2236,7 +2236,7 @@ index 6e95f15..c5958b9 100644
    rsd
    repeat rsa
 -  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [44, 70, 14]) (g := t_1523_c44)
-+  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [44, 70, 14]) (g := t_13a6_c44)
++  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [44, 68, 14]) (g := t_13a6_c44)
      (by decide +kernel) rfl (by decide) run hT
    obtain ⟨_, _, rfl⟩ := checked14_returned erase (.inr (.inr rfl)) callee
 -  unfold t_0e8d_c17 at run
@@ -2248,7 +2248,7 @@ index 6e95f15..c5958b9 100644
    obtain ⟨_, rfl⟩ := ri_sstore fork.shanghaiOnwards (erase step)
    repeat rsa
 -  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [44, 70, 14]) (g := t_1523_c44)
-+  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [44, 70, 14]) (g := t_13a6_c44)
++  obtain ⟨_, D, callee, run⟩ := rs_callOver (E := [44, 68, 14]) (g := t_13a6_c44)
      (by decide +kernel) rfl (by decide) run hT
    obtain ⟨_, _, rfl⟩ := checked14_returned erase (.inr (.inr rfl)) callee
 -  unfold t_0ed6_c17 at run
@@ -2342,27 +2342,31 @@ index 6e95f15..c5958b9 100644
    rsd
    rsx
 -  obtain ⟨_, T', inner, rfl⟩ := rs_callInto (E := [18]) (g := t_0dac_c17) (by decide +kernel) rfl
-+  obtain ⟨_, T', inner, rfl⟩ := rs_callInto (E := [61]) (g := t_0c59_c17) (by decide +kernel) rfl
++  obtain ⟨_, T', inner, rfl⟩ := rs_callInto (E := [18]) (g := t_0c59_c17) (by decide +kernel) rfl
      (by decide +kernel) (fun _ h => by cases h) run hT
    exact keyOther_below.mpr (slash_keys erase fork (AtSstore.below.mp hT) inner)
  
-@@ -421,17 +421,17 @@ theorem frame_writes {root node : Exec.Deriv} (pc : root.pc = 0)
+@@ -420,18 +420,18 @@ theorem frame_writes {root node : Exec.Deriv} (pc : root.pc = 0)
+   rw [word] at run
    rcases selected with sel | sel | sel <;> rw [sel] at run
    · obtain ⟨-, g, _, hg, run⟩ := Reach.selWalk_inlS erase
-       (c := Bytes.toB256 [0xa7, 0xe2, 0x1e, 0x80]) (j := 88) (by decide +kernel) run hT
+-      (c := Bytes.toB256 [0xa7, 0xe2, 0x1e, 0x80]) (j := 88) (by decide +kernel) run hT
 -    rw [show cert.prog[88]? = some t_02e4_c88 from rfl] at hg
++      (c := Bytes.toB256 [0xa7, 0xe2, 0x1e, 0x80]) (j := 86) (by decide +kernel) run hT
 +    rw [show cert.prog[86]? = some t_02e4_c86 from rfl] at hg
      cases hg
      exact hold_entry_keys erase hT run
    · obtain ⟨-, g, _, hg, run⟩ := Reach.selWalk_inlS erase
-       (c := Bytes.toB256 [0x19, 0x16, 0x55, 0x87]) (j := 99) (by decide +kernel) run hT
+-      (c := Bytes.toB256 [0x19, 0x16, 0x55, 0x87]) (j := 99) (by decide +kernel) run hT
 -    rw [show cert.prog[99]? = some t_0196_c99 from rfl] at hg
++      (c := Bytes.toB256 [0x19, 0x16, 0x55, 0x87]) (j := 97) (by decide +kernel) run hT
 +    rw [show cert.prog[97]? = some t_0196_c97 from rfl] at hg
      cases hg
      exact release_entry_keys erase hT run
    · obtain ⟨-, g, _, hg, run⟩ := Reach.selWalk_inlS erase
-       (c := Bytes.toB256 [0xc9, 0x6b, 0xe4, 0xcb]) (j := 81) (by decide +kernel) run hT
+-      (c := Bytes.toB256 [0xc9, 0x6b, 0xe4, 0xcb]) (j := 81) (by decide +kernel) run hT
 -    rw [show cert.prog[81]? = some t_0435_c81 from rfl] at hg
++      (c := Bytes.toB256 [0xc9, 0x6b, 0xe4, 0xcb]) (j := 79) (by decide +kernel) run hT
 +    rw [show cert.prog[79]? = some t_0435_c79 from rfl] at hg
      cases hg
      exact slash_entry_keys erase fork hT run
