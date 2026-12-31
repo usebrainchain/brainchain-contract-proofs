@@ -1,10 +1,10 @@
 # Contract set 3.7.0: claims and where they are stated
 
-Contract set 3.7.0 as deployed on BrainChain mainnet (chain 274663, blocks 10450 to 10466): the GuardianGate, TaskBoard, DecisionExecutor and DecisionLog. Their addresses and bytes are in `set.sh` and `onchain/`. The WorkerStaking theorems are about the set's testnet WorkerStaking (below); `README.md` in this directory says why.
+Contract set 3.7.0 as deployed on BrainChain mainnet (chain 274663, blocks 10450 to 10466): the GuardianGate, TaskBoard, DecisionExecutor and DecisionLog, and the WorkerStaking the set keeps. Their addresses and bytes are in `set.sh` and `onchain/`.
 
 40 of the 42 set 3.6.0 theorems have a 3.7.0 counterpart with the same name and the same statement, read against the new bytes. The statements differ from the 3.6.0 ones only where the contracts do: the board's task records sit in mapping slot 11 and its appeal records in 12, and the immutables (the owners' account in the gate, the DecisionLog, the payment token and the staking contract in the board and the executor) are those of the mainnet deployment. Two 3.6.0 statements no longer hold because their functions changed; each has a replacement (below). Supporting lemmas keep their 3.6.0 names, which carry 3.6.0 entry numbers (`bond114_call`, `req148F_returned`); their documentation gives the 3.7.0 numbers.
 
-Paths are in the patched Blanc tree at commit `679d623`, the `PROOF_HEAD` of `check.sh` (`work/blanc` after `SET=3.7.0 ./check.sh`), under `Blanc/Lift/BrainChain/V370/`, except the DecisionLog's, which are under `Blanc/Lift/BrainChain/Log/`. The last column is the line in `set-3.7.0/lean/Claims.lean` where the exact statement is pinned. Names are in `Blanc.Lift.BrainChain.V370` (the DecisionLog's in `Blanc.Lift.BrainChain`). The premises every theorem carries are the 3.6.0 ones, listed in the repository's README.
+Paths are in the patched Blanc tree at commit `8b93189`, the `PROOF_HEAD` of `check.sh` (`work/blanc` after `SET=3.7.0 ./check.sh`), under `Blanc/Lift/BrainChain/V370/`, except the DecisionLog's, which are under `Blanc/Lift/BrainChain/Log/`. The last column is the line in `set-3.7.0/lean/Claims.lean` where the exact statement is pinned. Names are in `Blanc.Lift.BrainChain.V370` (the DecisionLog's in `Blanc.Lift.BrainChain`). The premises every theorem carries are the 3.6.0 ones, listed in the repository's README.
 
 ## What the 3.7.0 board changes under the proofs
 
@@ -82,7 +82,7 @@ Paths are in the patched Blanc tree at commit `679d623`, the `PROOF_HEAD` of `ch
 
 ## DecisionLog (`Log`)
 
-BrainChain mainnet (chain 274663), `0x664C6B5fD144b3f6FAEaF3a8e61187382Dcf6193`, 6,181 bytes, sha256 `cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0`, the same bytes as the testnet DecisionLog. Paths are in the patched tree at commit `679d623`.
+BrainChain mainnet (chain 274663), `0x664C6B5fD144b3f6FAEaF3a8e61187382Dcf6193`, 6,181 bytes, sha256 `cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0`, the same bytes as the testnet DecisionLog. Paths are in the patched tree at commit `8b93189`.
 
 | Claim | Lean name | Statement | Pin |
 |---|---|---|---|
@@ -102,7 +102,7 @@ BrainChain mainnet (chain 274663), `0x664C6B5fD144b3f6FAEaF3a8e61187382Dcf6193`,
 
 ## WorkerStaking (`Staking`)
 
-BrainChain testnet (chain 274630), `0xb770D0dCAF48E463e37aa04651E82b9a442EA7F1`, 5,703 bytes, sha256 `1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c`. One staking contract serves every task board set; the boards it lets hold, release or slash stakes are its slashers. These theorems stay on testnet: mainnet keeps the WorkerStaking already deployed there, `0x1FD895474772081B20914839a9dD9042bCB60Ff0`, an older build whose bytes are not lifted or proved yet (`README.md`, "Mainnet", step 2), and the board's staking immutable (`Board.stakingTarget`) names that contract. Paths are in the patched tree at commit `679d623`.
+BrainChain mainnet (chain 274663), `0x1FD895474772081B20914839a9dD9042bCB60Ff0`, 5,322 bytes, sha256 `7f95b0237002593126eb06c660c56cc697d9a5f98beb7d5df3f6d292e84111c1`, built from set 3.6.0's source. One staking contract serves every task board set; the boards it lets hold, release or slash stakes are its slashers. The board's staking immutable (`Board.stakingTarget`) names this contract. Paths are in the patched tree at commit `8b93189`.
 
 | Claim | Lean name | Statement | Pin |
 |---|---|---|---|
@@ -113,7 +113,7 @@ BrainChain testnet (chain 274630), `0xb770D0dCAF48E463e37aa04651E82b9a442EA7F1`,
 | A successful `slash(…)` was called by an account whose slasher flag is set; premise: the caller's slasher slot is not slot 0, the slot the reentrancy guard writes | `Staking.slash_requires_slasher` | `Staking/Guards.lean:545` | 1398 |
 | Every `SSTORE` to an account's slasher slot a staking frame executes is in `setSlasher`, unless that slot equals one of the other slots the contract writes (`OtherSlot`) | `Staking.slashers_writes` | `Staking/Writes.lean:510` | 1408 |
 | Every `SSTORE` a `hold`, `release` or `slash` frame executes is to an `OtherSlot`: slot 0, 1 or 3, or a worker's stake or held-task record | `Staking.frame_writes` | `Staking/Writes.lean:379` | 1417 |
-| The certificate checks against the 5,703 deployed bytes | `Staking.cert_check` | `Staking/Check.lean:26` | 1356 |
+| The certificate checks against the 5,322 deployed bytes | `Staking.cert_check` | `Staking/Check.lean:26` | 1356 |
 | Its jump destinations check against the deployed bytes | `Staking.jumps_ok` | `Staking/Jumps.lean:10` | 1359 |
 
 | Name | Meaning | Definition | Pin |

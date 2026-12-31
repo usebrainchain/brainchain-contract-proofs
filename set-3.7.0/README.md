@@ -1,6 +1,6 @@
 # Contract set 3.7.0
 
-Lean proofs for BrainChain's contract set 3.7.0, checked by the Lean kernel against the bytes BrainChain mainnet returns for the set's GuardianGate, TaskBoard, DecisionExecutor and DecisionLog, and against the testnet bytes of its WorkerStaking. They cover who can pause the task board and move its seats, who can veto or run a governance change, how a task's funds move, and the set's new rules: a rule-graded task pays only on a pass signed by the board's verdict signer, the brain key records only while its attestation is fresh, and only the staking contract's owner decides which task boards may hold, release or slash a stake.
+Lean proofs for BrainChain's contract set 3.7.0, checked by the Lean kernel against the bytes BrainChain mainnet returns for the set's GuardianGate, TaskBoard, DecisionExecutor and DecisionLog, and for the WorkerStaking it keeps. They cover who can pause the task board and move its seats, who can veto or run a governance change, how a task's funds move, and the set's new rules: a rule-graded task pays only on a pass signed by the board's verdict signer, the brain key records only while its attestation is fresh, and only the staking contract's owner decides which task boards may hold, release or slash a stake.
 
 The check runs against the set's BrainChain mainnet deployment:
 
@@ -21,13 +21,13 @@ BrainChain mainnet (chain 274663, RPC `https://rpc.usebrainchain.com`), deployed
 
 The gate fixes the owners' account (their Safe, `0xdfefbdbf680568e8dc44abbbd657c0701964cc8c`), the board and the executor; the board fixes the payment token (USDG, `0x8ebfece96c0aef7fd23425d846a302a552c8c451`), the DecisionLog, the model registry and the staking contract; the executor fixes the DecisionLog and the token. These immutables are part of the certified bytes.
 
-The set keeps the WorkerStaking already deployed on mainnet, `0x1FD895474772081B20914839a9dD9042bCB60Ff0`, an older build, and the board's staking immutable names it. The staking theorems are about the WorkerStaking of the testnet deployment, `0xb770D0dCAF48E463e37aa04651E82b9a442EA7F1` (5,703 bytes, SHA-256 `1bab07e8b79e3480a6a8cc6afa9e2ac6e3e6e874172c110654e28d50db49e35c`). Until the mainnet contract is lifted and proved (step 2 under "Mainnet" below), `check.sh` does not compare staking bytes with mainnet.
+The set keeps the WorkerStaking already deployed on mainnet, `0x1FD895474772081B20914839a9dD9042bCB60Ff0` (5,322 bytes, SHA-256 `7f95b0237002593126eb06c660c56cc697d9a5f98beb7d5df3f6d292e84111c1`), and the board's staking immutable names it. It was built from set 3.6.0's source, whose WorkerStaking differs from 3.7.0's in one place: its `stake` records the amount asked for without measuring what arrived. The staking theorems are about these bytes, and `check.sh` compares them with the chain as it does the other four.
 
 The theorems were first checked against the set's BrainChain testnet deployment (chain 274630, blocks 10444 to 10469), whose gate, board and executor differ from the mainnet ones only in their immutables and whose DecisionLog has the same bytes; `VERIFIED.md` records those runs.
 
 ## What is proved
 
-Every theorem below is about the deployed bytes above (for the staking theorems, those of the testnet WorkerStaking), for any caller, calldata and starting storage, under the premises the repository's README lists for set 3.6.0 (a call frame that starts at the first instruction with an empty stack and memory, on a fork the model covers). Some add premises that two storage slots computed with Keccak-256 differ, or that a call's return data is shorter than 2^200 bytes. `CLAIMS.md` gives each theorem's premises, its file and the line of `lean/Claims.lean` that pins its exact statement.
+Every theorem below is about the deployed bytes above, for any caller, calldata and starting storage, under the premises the repository's README lists for set 3.6.0 (a call frame that starts at the first instruction with an empty stack and memory, on a fork the model covers). Some add premises that two storage slots computed with Keccak-256 differ, or that a call's return data is shorter than 2^200 bytes. `CLAIMS.md` gives each theorem's premises, its file and the line of `lean/Claims.lean` that pins its exact statement.
 
 ### Carried over from set 3.6.0
 
@@ -67,7 +67,7 @@ Two 3.6.0 statements are false on the new bytes, because the functions they desc
 - `setMaxAttestationAge_requires_owner_in_bounds`: only the DecisionLog's owner sets the maximum age, and only to a value between six hours and seven days.
 - `freshWord_writes`: the word that holds the attestation time and the maximum age is written only by `setMaxAttestationAge`, `setBrain`, `attestBrain` or `record`, or at a Keccak-256 slot a call computed as that word.
 
-**Stakes carried across sets (WorkerStaking).** One staking contract serves every task board set, so a worker's stake carries over when a new board takes over. Only boards on its slasher list can touch a stake, and only its owner keeps that list. These theorems are about the testnet WorkerStaking (see "The contracts"):
+**Stakes carried across sets (WorkerStaking).** One staking contract serves every task board set, so a worker's stake carries over when a new board takes over. Only boards on its slasher list can touch a stake, and only its owner keeps that list. These theorems are about the mainnet WorkerStaking the set keeps (see "The contracts"):
 
 - `setSlasher_requires_owner` and `setOwner_requires_owner`: a successful `setSlasher` or `setOwner` was called by the staking contract's owner.
 - `hold_requires_slasher`, `release_requires_slasher` and `slash_requires_slasher`: a successful `hold`, `release` or `slash` was called by an account on the slasher list.
@@ -84,22 +84,22 @@ What 3.6.0 leaves open stays open: who holds each seat on chain (read with `scri
 - That the four constants of the digest (the verdict and domain type hashes, the name and the version hash) are the Keccak-256 hashes of their strings. Anyone can recompute them; the theorems use them as the bytes push them.
 - That the steps chain across transactions. Each theorem is about one call frame, so "a verdict was proven, the task was graded, then `finalize` paid" is three theorems, not one.
 - The DecisionLog: that the stored maximum age always stays within its bounds, the error a stale key gets, and that `record` never writes the freshness word.
-- The WorkerStaking: that the contract holds every stake it records. On mainnet, set 3.7.0 keeps the WorkerStaking already deployed there, whose bytes differ from the testnet contract's; the staking theorems are not claimed for it until they are proved on its bytes (step 2 under "Mainnet").
+- The WorkerStaking: that the contract holds every stake it records. The mainnet contract records what `stake` asks for; the check that the full amount arrived came with the 3.7.0 source and is on testnet only.
 
 ## How it was checked
 
-`VERIFIED.md` records the runs, the latest against mainnet on 29 December 2026: the build, the bytes against `eth_getCode`, the pinned statements, the axioms (`propext`, `Classical.choice` and `Quot.sound` only, no `sorry`) and the kernel replay of every module the set uses.
+`VERIFIED.md` records the runs, the latest against mainnet on 31 December 2026: the build, the bytes against `eth_getCode`, the pinned statements, the axioms (`propext`, `Classical.choice` and `Quot.sound` only, no `sorry`) and the kernel replay of every module the set uses.
 
 ## Checking with lean-check
 
-`kits/` holds one lean-check kit per contract, pinning the chain, the address, the code hash and the model. The gate, board, executor and log kits name the mainnet contracts at block 10466; the staking kit names the testnet contract. The gate, board, executor and log verdicts in `kits/*/verdicts.json` are those of the mainnet kits, admitted on 29 and 30 December 2026; the staking kit's are those of the testnet kit, admitted on 21 December 2026.
+`kits/` holds one lean-check kit per contract, pinning the chain, the address, the code hash and the model. All five kits name the mainnet contracts at block 10466. The gate, board, executor and log verdicts in `kits/*/verdicts.json` are those of the mainnet kits, admitted on 29 and 30 December 2026; the staking kit's are still those of the testnet kit, admitted on 21 December 2026, until the mainnet staking kit is admitted.
 
 ## Mainnet
 
 The set was deployed on mainnet on 28 December 2026. The steps that move the proofs to it:
 
 1. Done on 29 December 2026. Run `SET=3.7.0 ./check.sh` (any work directory), then `scripts/set370-mainnet.sh <gate> <board> <executor> <log>` with the mainnet addresses. It reads the four runtimes from chain 274663 and stops unless each is the testnet runtime with other immutables (or another metadata hash); it then takes the immutables from the mainnet bytes, re-lifts the four runtimes, writes the immutables into the proofs and pins, and adds one patch and the new `PROOF_HEAD`. On the mainnet bytes it found no other difference and added patch 0028 and `PROOF_HEAD` `679d623`.
-2. Open. Lift the mainnet WorkerStaking the set keeps (`0x1FD895474772081B20914839a9dD9042bCB60Ff0`) and prove the staking theorems on its bytes.
+2. Done on 31 December 2026. The mainnet WorkerStaking the set keeps (`0x1FD895474772081B20914839a9dD9042bCB60Ff0`) is lifted from its bytes (patch 0029), the staking theorems are proved on them, and `set.sh` compares them with the chain.
 3. Done on 29 December 2026. Run `SET=3.7.0 WORK=<a fresh directory> ./check.sh`: it checks the proofs against the mainnet bytes.
-4. Done on 30 December 2026. The gate, board, executor and log kits name chain 274663 at block 10466 and are admitted to BrainChain's checker; the staking kit waits for step 2.
+4. Done on 30 December 2026. The gate, board, executor and log kits name chain 274663 at block 10466 and are admitted to BrainChain's checker; the staking kit names the mainnet contract since 31 December and waits for admission.
 5. Done. Record the run in `VERIFIED.md`, change the addresses and the chain in this file and in `CLAIMS.md`.
