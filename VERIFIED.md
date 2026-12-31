@@ -4,7 +4,9 @@
 
 ## check.sh
 
-`lean/Axioms.lean` lists 111 theorems and `lean/Claims.lean` pins 173 statements; `./check.sh` passes on them at head `679d6235` (30 December), the head that also carries set 3.7.0's patches.
+`lean/Axioms.lean` lists 111 theorems and `lean/Claims.lean` pins 173 statements; `./check.sh` passes on them at head `8b931890` (31 December), the head that also carries set 3.7.0's patches.
+
+Twenty-nine patches (31 December): `./check.sh` PASS in 16 min 57 s on an x86-64 Linux machine (AWS m7a.2xlarge, Ubuntu 24.04, 8 vCPUs, 30 GB of memory), in a fresh `WORK` directory, head `8b931890`: 111 theorems, 173 pinned statements, axioms standard, the certified bytes of gate, board and executor identical to `eth_getCode` on chain 274663, and 76 modules replayed by `leanchecker`. Patch 0029 changes only set 3.7.0's WorkerStaking modules, which this set does not build; the modules were built from scratch (1,316 jobs in 597 s).
 
 Twenty-eight patches (30 December): `./check.sh` PASS in 6 min 44 s on an x86-64 Linux machine (Ubuntu 24.04, 8 vCPUs, 30 GB of memory), in a fresh `WORK` directory, head `679d6235`: 111 theorems, 173 pinned statements, axioms standard, the certified bytes of gate, board and executor identical to `eth_getCode` on chain 274663, and 76 modules replayed with `leanchecker`, four at a time (5 min 28 s). Patch 0027, of set 3.7.0, also changes `Witness/Kit.lean`, which the 3.6.0 runs import, so this run checks the 3.6.0 theorems on the full stack. A first attempt, in another fresh `WORK` directory on the same machine, built all 1316 jobs in 10 min 1 s and passed every step before the replay, which stopped on `ReachQuiet.lean`: only the 3.7.0 executor proofs import it, so the 3.6.0 build does not build it. `check.sh` now leaves it out of the 3.6.0 replay with the other 3.7.0 modules. The run above reused Lake's artifact cache of that build, so its build step took 2 s; the replay re-checks every declaration either way.
 
