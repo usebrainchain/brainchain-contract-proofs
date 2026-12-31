@@ -1,15 +1,15 @@
 {
-  "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:ac7a5feff65454cc9d99b3ac9300d9e3807754d7d671e153daaecb40198e7f9d), run on 29 and 30 December 2026 on BrainChain's checker host with RPC_URL=https://rpc.usebrainchain.com; the kits were then admitted to the checker at lean-check.usebrainchain.com; local runs, so the verdicts are not signed",
+  "checker": "usebrainchain/lean-check v0.3.1 (commit 4f5850676cba2978bca697a728c2f9f9586eea8a), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:cbd6af2586b05e1358d5ec699cab3db5df80a4d7387d41387735eb7bf5211fad), run on 31 December 2026 on BrainChain's checker host with RPC_URL=https://rpc.usebrainchain.com; the kits were then admitted to the checker at lean-check.usebrainchain.com; local runs, so the verdicts are not signed",
   "kit": "35ae606333c093c3769e6a98077008d321b2c83aa2edeb386814f63c5e3ae2a0",
   "admission": {
     "kit": "35ae606333c093c3769e6a98077008d321b2c83aa2edeb386814f63c5e3ae2a0",
     "name": "brainchain-370-executor",
     "steps": {
       "elan": 0.1,
-      "mathlib cache": 87.0,
-      "build": 232.2,
-      "challenge": 2.3,
-      "kernel replay": 45.8
+      "mathlib cache": 84.9,
+      "build": 235.0,
+      "challenge": 2.2,
+      "kernel replay": 45.4
     },
     "head": "679d6235b2cd354f2fa5a0433c3aa8b486cb636a",
     "tree": "00a679b0f58f92bf164f537d6479b3fde4932e1c",
@@ -231,7 +231,7 @@
       "Blanc.Lift.BrainChain.Walk",
       "BrainChainKit.Challenge"
     ],
-    "seconds": 383.6
+    "seconds": 383.1
   },
   "chain": {
     "chainId": 274663,
@@ -248,7 +248,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.2,
+      "seconds": 16.4,
       "solution": "solutions/cert_check.lean",
       "solutionSha256": "a189ee1c507918c46d9f97e63260d9ccab276ede3907223d56272538c36a78ed",
       "codeSha256": "8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb",
@@ -264,7 +264,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.6,
+      "seconds": 17.4,
       "solution": "solutions/clearVeto_requires_admin.lean",
       "solutionSha256": "dabfb7fabbba5531ef25104387c91585a700aab0a11ce17784a2eff21ddb5f3f",
       "codeSha256": "8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb",
@@ -280,7 +280,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.7,
+      "seconds": 17.2,
       "solution": "solutions/execute_marks_before_calls.lean",
       "solutionSha256": "f2d8e9761cf604f8123c1b229d612a86eb7b40f96c0220d4abfe991cd8ccf869",
       "codeSha256": "8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb",
@@ -296,7 +296,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.6,
+      "seconds": 17.2,
       "solution": "solutions/execute_requires_open_change.lean",
       "solutionSha256": "26ec2866ddaadfda612f773b82a5402608025538fcfd500a49782be354675544",
       "codeSha256": "8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb",
@@ -312,7 +312,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.2,
+      "seconds": 16.4,
       "solution": "solutions/jumps_ok.lean",
       "solutionSha256": "ab429d4b1860979dc35846b7c79ec146bad782118c9683f7f9b5e6aa91dfd238",
       "codeSha256": "8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb",
@@ -328,7 +328,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.7,
+      "seconds": 17.0,
       "solution": "solutions/setGuardian_requires_admin.lean",
       "solutionSha256": "f395fedde16842d0c8740bfa10b45f680f937ced66cf93eb3940c2572350ed0e",
       "codeSha256": "8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb",
@@ -344,7 +344,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.6,
+      "seconds": 17.2,
       "solution": "solutions/veto_requires_guardian.lean",
       "solutionSha256": "31f401dbd5b8ee9621fb5c38b859267c3388058adb376deab6786e7ecb869d96",
       "codeSha256": "8c5d1c7725b01fac9c2ddbb1524d3aeb73b5b11614156d4a5fe39a8aaf65aafb",
