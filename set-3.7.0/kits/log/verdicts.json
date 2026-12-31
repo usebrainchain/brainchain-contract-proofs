@@ -1,15 +1,15 @@
 {
-  "checker": "usebrainchain/lean-check v0.2.0 (commit 664b45ac2e2897029f1f96b7a191245ec4cc4501), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:ac7a5feff65454cc9d99b3ac9300d9e3807754d7d671e153daaecb40198e7f9d), run on 29 and 30 December 2026 on BrainChain's checker host with RPC_URL=https://rpc.usebrainchain.com; the kits were then admitted to the checker at lean-check.usebrainchain.com; local runs, so the verdicts are not signed",
+  "checker": "usebrainchain/lean-check v0.3.1 (commit 4f5850676cba2978bca697a728c2f9f9586eea8a), host/admit-kit.sh and host/run-kit-check.sh, image built from kit/Dockerfile (sha256:cbd6af2586b05e1358d5ec699cab3db5df80a4d7387d41387735eb7bf5211fad), run on 31 December 2026 on BrainChain's checker host with RPC_URL=https://rpc.usebrainchain.com; the kits were then admitted to the checker at lean-check.usebrainchain.com; local runs, so the verdicts are not signed",
   "kit": "e7f45d709ddb9c1a2a7ed561d63e4d6d5be62df1b168b0eaef8c307f65674ab4",
   "admission": {
     "kit": "e7f45d709ddb9c1a2a7ed561d63e4d6d5be62df1b168b0eaef8c307f65674ab4",
     "name": "brainchain-370-log",
     "steps": {
       "elan": 0.1,
-      "mathlib cache": 84.8,
-      "build": 234.6,
-      "challenge": 2.2,
-      "kernel replay": 80.8
+      "mathlib cache": 87.2,
+      "build": 223.8,
+      "challenge": 2.4,
+      "kernel replay": 82.1
     },
     "head": "679d6235b2cd354f2fa5a0433c3aa8b486cb636a",
     "tree": "00a679b0f58f92bf164f537d6479b3fde4932e1c",
@@ -231,7 +231,7 @@
       "Blanc.Lift.BrainChain.Walk",
       "BrainChainKit.Challenge"
     ],
-    "seconds": 418.5
+    "seconds": 410.7
   },
   "chain": {
     "chainId": 274663,
@@ -248,7 +248,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.0,
+      "seconds": 17.7,
       "solution": "solutions/cert_check.lean",
       "solutionSha256": "d721fac09f5ac442798e77f0015ebde9eba1666fe818ec7fee8be87e1f10e0c7",
       "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
@@ -264,7 +264,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.5,
+      "seconds": 18.5,
       "solution": "solutions/freshWord_writes.lean",
       "solutionSha256": "f83016484dcbe73c184d405002adbef66b286ca172a39832f384f46461c33301",
       "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
@@ -280,7 +280,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 14.9,
+      "seconds": 17.7,
       "solution": "solutions/jumps_ok.lean",
       "solutionSha256": "69bf6544cf37952081b671578a01cb5cd43443a3ceb84a4353db68a1c0f43728",
       "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
@@ -296,7 +296,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.3,
+      "seconds": 18.4,
       "solution": "solutions/record_requires_fresh_attestation.lean",
       "solutionSha256": "b8c133b394a75720f85a8549436f66c2ad92926d27aa6e88b8120a9693b53dd2",
       "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",
@@ -312,7 +312,7 @@
         "Classical.choice",
         "Quot.sound"
       ],
-      "seconds": 15.4,
+      "seconds": 18.4,
       "solution": "solutions/setMaxAttestationAge_requires_owner_in_bounds.lean",
       "solutionSha256": "526e812e11810b1ec21b89b8d0d69abe38ebeb084024346b6b7fce71cb4face6",
       "codeSha256": "cd5c5ab567ed4c3c589f449c8d9c50f77fce4ea6eaf25470c2f0ca3eb29274d0",

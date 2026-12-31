@@ -92,7 +92,7 @@ What 3.6.0 leaves open stays open: who holds each seat on chain (read with `scri
 
 ## Checking with lean-check
 
-`kits/` holds one lean-check kit per contract, pinning the chain, the address, the code hash and the model. All five kits name the mainnet contracts at block 10466. The gate, board, executor and log verdicts in `kits/*/verdicts.json` are those of the mainnet kits, admitted on 29 and 30 December 2026; the staking kit's are still those of the testnet kit, admitted on 21 December 2026, until the mainnet staking kit is admitted.
+`kits/` holds one lean-check kit per contract, pinning the chain, the address, the code hash and the model. All five kits name the mainnet contracts at block 10466. The verdicts in `kits/*/verdicts.json` are those of the five mainnet kits, admitted with lean-check v0.3.1 on 31 December 2026.
 
 ## Mainnet
 
@@ -101,5 +101,5 @@ The set was deployed on mainnet on 28 December 2026. The steps that move the pro
 1. Done on 29 December 2026. Run `SET=3.7.0 ./check.sh` (any work directory), then `scripts/set370-mainnet.sh <gate> <board> <executor> <log>` with the mainnet addresses. It reads the four runtimes from chain 274663 and stops unless each is the testnet runtime with other immutables (or another metadata hash); it then takes the immutables from the mainnet bytes, re-lifts the four runtimes, writes the immutables into the proofs and pins, and adds one patch and the new `PROOF_HEAD`. On the mainnet bytes it found no other difference and added patch 0028 and `PROOF_HEAD` `679d623`.
 2. Done on 31 December 2026. The mainnet WorkerStaking the set keeps (`0x1FD895474772081B20914839a9dD9042bCB60Ff0`) is lifted from its bytes (patch 0029), the staking theorems are proved on them, and `set.sh` compares them with the chain.
 3. Done on 29 December 2026. Run `SET=3.7.0 WORK=<a fresh directory> ./check.sh`: it checks the proofs against the mainnet bytes.
-4. Done on 30 December 2026. The gate, board, executor and log kits name chain 274663 at block 10466 and are admitted to BrainChain's checker; the staking kit names the mainnet contract since 31 December and waits for admission.
+4. Done on 30 December 2026. The gate, board, executor and log kits name chain 274663 at block 10466 and are admitted to BrainChain's checker; the staking kit, which names the mainnet contract, joined them on 31 December, when all five were admitted again with lean-check v0.3.1.
 5. Done. Record the run in `VERIFIED.md`, change the addresses and the chain in this file and in `CLAIMS.md`.
